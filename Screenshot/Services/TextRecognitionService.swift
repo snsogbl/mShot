@@ -1,0 +1,254 @@
+//
+//  TextRecognitionService.swift
+//  职责：截图文字提取（OCR）。
+//  - 使用系统 Vision 框架 VNRecognizeTextRequest（零第三方依赖，完全本地离线）
+//  - 支持中英文混合识别，按从上到下、从左到右顺序输出文本
+//  - OCRResultPanelController / TextResultView：悬浮结果面板，文本可选中，支持一键复制全部
+//
+
+import AppKit
+import Combine
+import CoreGraphics
+import SwiftUI
+import Vision
+import VisionKit
+
+/// 供 ImageAnalysisOverlayView 使用：contentsRect 必须是"unit 坐标空间"(0...1) 中图片占视图的比例，
+/// 当 overlay 视图恰好覆盖整张图片时返回 [0,0,1,1]；返回像素尺寸会导致识别覆盖层完全不显示。
+@MainActor
+final class ContentsRectOverlayDelegate: NSObject, ImageAnalysisOverlayViewDelegate {
+    var contentsRect: CGRect
+
+    init(contentsRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) {
+        self.contentsRect = contentsRect
+    }
+
+    func contentsRect(for overlayView: ImageAnalysisOverlayView) -> CGRect {
+        contentsRect
+    }
+
+    func overlayView(_ overlayView: ImageAnalysisOverlayView,
+                     shouldBeginAt point: CGPoint,
+                     forAnalysisType analysisType: ImageAnalysisOverlayView.InteractionTypes) -> Bool {
+        overlayView.hasInteractiveItem(at: point) || overlayView.hasActiveTextSelection
+    }
+}
+
+@MainActor
+final class TextRecognitionService {
+    static let shared = TextRecognitionService()
+
+    private init() {}
+
+    /// 识别 CGImage 中的文字（async，后台线程执行 Vision 请求）
+    func recognizeText(in image: CGImage) async throws -> String {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.usesLanguageCorrection = true
+                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+                if #available(macOS 13.0, *) {
+                    request.automaticallyDetectsLanguage = true
+                }
+                let handler = VNImageRequestHandler(cgImage: image, options: [:])
+                do {
+                    try handler.perform([request])
+                    let observations = request.results ?? []
+                    var lines: [(box: CGRect, text: String)] = []
+                    lines.reserveCapacity(observations.count)
+                    for obs in observations {
+                        guard let top = obs.topCandidates(1).first else { continue }
+                        let trimmed = top.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { continue }
+                        lines.append((obs.boundingBox, trimmed))
+                    }
+                    // Vision 归一化坐标原点在左下角：midY 越大越靠上
+                    lines.sort { a, b in
+                        if abs(a.box.midY - b.box.midY) > 0.012 {
+                            return a.box.midY > b.box.midY
+                        }
+                        return a.box.minX < b.box.minX
+                    }
+                    continuation.resume(returning: lines.map { $0.text }.joined(separator: "\n"))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+final class OCRResultModel: ObservableObject {
+    @Published var isLoading: Bool = true
+    @Published var text: String = ""
+    @Published var errorMessage: String?
+}
+
+@MainActor
+final class OCRResultPanelController {
+    static let shared = OCRResultPanelController()
+
+    private var panel: NSPanel?
+    private var model: OCRResultModel?
+
+    private init() {}
+
+    /// 对指定图片执行 OCR 并弹出结果面板（面板层级高于截图遮罩，可正常交互）
+    func extractText(from image: CGImage) {
+        let model = OCRResultModel()
+        self.model = model
+        presentPanel(model: model)
+        Task { @MainActor [weak self, weak model] in
+            do {
+                let text = try await TextRecognitionService.shared.recognizeText(in: image)
+                guard let model else { return }
+                model.text = text
+                model.isLoading = false
+            } catch {
+                guard let model else { return }
+                model.errorMessage = "识别失败：\(error.localizedDescription)"
+                model.isLoading = false
+            }
+            _ = self
+        }
+    }
+
+    private func presentPanel(model: OCRResultModel) {
+        let root = OCRResultView(model: model,
+                                 onCopy: { [weak model] in
+                                     guard let model, !model.text.isEmpty else { return }
+                                     let pb = NSPasteboard.general
+                                     pb.clearContents()
+                                     pb.setString(model.text, forType: .string)
+                                     ToastPresenter.shared.show("已复制提取的文字（\(model.text.count) 字）")
+                                 },
+                                 onClose: { [weak self] in
+                                     self?.dismiss()
+                                 })
+        let hosting = NSHostingView(rootView: root)
+        hosting.layoutSubtreeIfNeeded()
+        let size = hosting.fittingSize
+
+        let p: NSPanel
+        if let existing = panel {
+            p = existing
+        } else {
+            p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: max(size.width, 480), height: max(size.height, 300)),
+                        styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+                        backing: .buffered,
+                        defer: false)
+            p.title = "提取文字"
+            p.isReleasedWhenClosed = false
+            p.isFloatingPanel = true
+            p.hidesOnDeactivate = false
+            p.becomesKeyOnlyIfNeeded = false
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 2)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            panel = p
+        }
+        p.contentView = hosting
+        p.setContentSize(CGSize(width: max(size.width, 480), height: max(size.height, 300)))
+        let screen = ScreenGeometry.screen(containing: NSEvent.mouseLocation)
+            ?? NSScreen.main ?? NSScreen.screens.first
+        if let screen {
+            let visible = screen.visibleFrame
+            p.setFrameOrigin(NSPoint(x: visible.midX - p.frame.width / 2,
+                                     y: visible.midY - p.frame.height / 2))
+        }
+        AppActivation.bringToFront()
+        p.makeKeyAndOrderFront(nil)
+    }
+
+    func dismiss() {
+        panel?.orderOut(nil)
+        panel = nil
+        model = nil
+    }
+}
+
+private struct OCRResultView: View {
+    @ObservedObject var model: OCRResultModel
+    let onCopy: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "text.viewfinder")
+                    .foregroundStyle(Color.accentColor)
+                Text("提取文字")
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+                if !model.isLoading, model.errorMessage == nil {
+                    Text("\(model.text.count) 字")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if model.isLoading {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("正在识别文字…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 180)
+            } else if let error = model.errorMessage {
+                Text(error)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
+            } else if model.text.isEmpty {
+                Text("未识别到文字")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 140, alignment: .center)
+            } else {
+                ScrollView {
+                    Text(model.text)
+                        .font(.system(size: 13))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .frame(minHeight: 180, idealHeight: 220, maxHeight: 320)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+            }
+
+            HStack {
+                Text("可选中部分文字，或点击复制全部")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    onCopy()
+                } label: {
+                    Label("复制全部", systemImage: "doc.on.doc")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(model.isLoading || model.text.isEmpty)
+
+                Button {
+                    onClose()
+                } label: {
+                    Text("关闭")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(16)
+        .frame(width: 480)
+        .background(.regularMaterial)
+    }
+}

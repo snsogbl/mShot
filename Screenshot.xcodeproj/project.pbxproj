@@ -1,0 +1,454 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA0000000000000000000003 /* AppCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000002 /* AppCoordinator.swift */; };
+		AA0000000000000000000005 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000004 /* AppDelegate.swift */; };
+		AA0000000000000000000007 /* ScreenshotApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000006 /* ScreenshotApp.swift */; };
+		AA0000000000000000000009 /* Annotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000008 /* Annotation.swift */; };
+		AA0000000000000000000011 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000010 /* AppSettings.swift */; };
+		AA0000000000000000000013 /* ColorHex.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* ColorHex.swift */; };
+		AA0000000000000000000015 /* Hotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000014 /* Hotkey.swift */; };
+		AA0000000000000000000017 /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000016 /* HotkeyManager.swift */; };
+		AA0000000000000000000019 /* ImageExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* ImageExporter.swift */; };
+		AA0000000000000000000021 /* PermissionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000020 /* PermissionManager.swift */; };
+		AA0000000000000000000023 /* ToastPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000022 /* ToastPresenter.swift */; };
+		AA0000000000000000000025 /* CaptureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000024 /* CaptureEngine.swift */; };
+		AA0000000000000000000027 /* ScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000026 /* ScreenGeometry.swift */; };
+		AA0000000000000000000029 /* SelectionHUDView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000028 /* SelectionHUDView.swift */; };
+		AA0000000000000000000031 /* SelectionOverlayController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000030 /* SelectionOverlayController.swift */; };
+		AA0000000000000000000033 /* SelectionOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000032 /* SelectionOverlayView.swift */; };
+		AA0000000000000000000035 /* SelectionSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000034 /* SelectionSession.swift */; };
+		AA0000000000000000000037 /* WindowDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000036 /* WindowDetector.swift */; };
+		AA0000000000000000000039 /* ImageStitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000038 /* ImageStitcher.swift */; };
+		AA0000000000000000000041 /* ScrollCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000040 /* ScrollCaptureController.swift */; };
+		AA0000000000000000000043 /* ScrollControlPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000042 /* ScrollControlPanelView.swift */; };
+		AA0000000000000000000045 /* ColorPickerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000044 /* ColorPickerController.swift */; };
+		AA0000000000000000000047 /* ColorSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000046 /* ColorSampler.swift */; };
+		AA0000000000000000000049 /* AnnotationCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000048 /* AnnotationCanvasView.swift */; };
+		AA0000000000000000000051 /* AnnotationEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000050 /* AnnotationEditorView.swift */; };
+		AA0000000000000000000053 /* AnnotationEditorWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000052 /* AnnotationEditorWindowController.swift */; };
+		AA0000000000000000000055 /* AnnotationRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000054 /* AnnotationRenderer.swift */; };
+		AA0000000000000000000057 /* AnnotationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000056 /* AnnotationStore.swift */; };
+		AA0000000000000000000059 /* KeyRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000058 /* KeyRecorderView.swift */; };
+		AA0000000000000000000061 /* SettingsPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000060 /* SettingsPanelView.swift */; };
+		AB0000000000000000000002 /* AppActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000001 /* AppActivation.swift */; };
+		AC0000000000000000000002 /* InlineAnnotationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000001 /* InlineAnnotationViews.swift */; };
+		AD0000000000000000000002 /* TextRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD0000000000000000000001 /* TextRecognitionService.swift */; };
+		AE0000000000000000000002 /* HorizontalImageStitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000001 /* HorizontalImageStitcher.swift */; };
+		AF0000000000000000000002 /* LongImageStitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF0000000000000000000001 /* LongImageStitcher.swift */; };
+		AG0000000000000000000002 /* PinWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AG0000000000000000000001 /* PinWindowController.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AA0000000000000000000002 /* AppCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCoordinator.swift; sourceTree = "<group>"; };
+		AA0000000000000000000004 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		AA0000000000000000000006 /* ScreenshotApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotApp.swift; sourceTree = "<group>"; };
+		AA0000000000000000000008 /* Annotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Annotation.swift; sourceTree = "<group>"; };
+		AA0000000000000000000010 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
+		AA0000000000000000000012 /* ColorHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHex.swift; sourceTree = "<group>"; };
+		AA0000000000000000000014 /* Hotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hotkey.swift; sourceTree = "<group>"; };
+		AA0000000000000000000016 /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
+		AA0000000000000000000018 /* ImageExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageExporter.swift; sourceTree = "<group>"; };
+		AA0000000000000000000020 /* PermissionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionManager.swift; sourceTree = "<group>"; };
+		AA0000000000000000000022 /* ToastPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastPresenter.swift; sourceTree = "<group>"; };
+		AA0000000000000000000024 /* CaptureEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureEngine.swift; sourceTree = "<group>"; };
+		AA0000000000000000000026 /* ScreenGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenGeometry.swift; sourceTree = "<group>"; };
+		AA0000000000000000000028 /* SelectionHUDView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionHUDView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000030 /* SelectionOverlayController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionOverlayController.swift; sourceTree = "<group>"; };
+		AA0000000000000000000032 /* SelectionOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionOverlayView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000034 /* SelectionSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionSession.swift; sourceTree = "<group>"; };
+		AA0000000000000000000036 /* WindowDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowDetector.swift; sourceTree = "<group>"; };
+		AA0000000000000000000038 /* ImageStitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageStitcher.swift; sourceTree = "<group>"; };
+		AA0000000000000000000040 /* ScrollCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollCaptureController.swift; sourceTree = "<group>"; };
+		AA0000000000000000000042 /* ScrollControlPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollControlPanelView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000044 /* ColorPickerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorPickerController.swift; sourceTree = "<group>"; };
+		AA0000000000000000000046 /* ColorSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorSampler.swift; sourceTree = "<group>"; };
+		AA0000000000000000000048 /* AnnotationCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationCanvasView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000050 /* AnnotationEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationEditorView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000052 /* AnnotationEditorWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationEditorWindowController.swift; sourceTree = "<group>"; };
+		AA0000000000000000000054 /* AnnotationRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationRenderer.swift; sourceTree = "<group>"; };
+		AA0000000000000000000056 /* AnnotationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationStore.swift; sourceTree = "<group>"; };
+		AA0000000000000000000058 /* KeyRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyRecorderView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000060 /* SettingsPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPanelView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000062 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Screenshot/Info.plist"; sourceTree = "<group>"; };
+		AA0000000000000000000063 /* Screenshot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Screenshot.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB0000000000000000000001 /* AppActivation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActivation.swift; sourceTree = "<group>"; };
+		AC0000000000000000000001 /* InlineAnnotationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineAnnotationViews.swift; sourceTree = "<group>"; };
+		AD0000000000000000000001 /* TextRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextRecognitionService.swift; sourceTree = "<group>"; };
+		AE0000000000000000000001 /* HorizontalImageStitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HorizontalImageStitcher.swift; sourceTree = "<group>"; };
+		AF0000000000000000000001 /* LongImageStitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongImageStitcher.swift; sourceTree = "<group>"; };
+		AG0000000000000000000001 /* PinWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinWindowController.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AA0000000000000000000077 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AA0000000000000000000064 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000002 /* AppCoordinator.swift */,
+				AA0000000000000000000004 /* AppDelegate.swift */,
+				AA0000000000000000000006 /* ScreenshotApp.swift */,
+			);
+			path = "Screenshot/App";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000065 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000008 /* Annotation.swift */,
+				AA0000000000000000000010 /* AppSettings.swift */,
+				AA0000000000000000000012 /* ColorHex.swift */,
+				AA0000000000000000000014 /* Hotkey.swift */,
+			);
+			path = "Screenshot/Models";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000066 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				AD0000000000000000000001 /* TextRecognitionService.swift */,
+				AB0000000000000000000001 /* AppActivation.swift */,
+				AG0000000000000000000001 /* PinWindowController.swift */,
+				AA0000000000000000000016 /* HotkeyManager.swift */,
+				AA0000000000000000000018 /* ImageExporter.swift */,
+				AA0000000000000000000020 /* PermissionManager.swift */,
+				AA0000000000000000000022 /* ToastPresenter.swift */,
+			);
+			path = "Screenshot/Services";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000067 /* Capture */ = {
+			isa = PBXGroup;
+			children = (
+				AC0000000000000000000001 /* InlineAnnotationViews.swift */,
+				AA0000000000000000000024 /* CaptureEngine.swift */,
+				AA0000000000000000000026 /* ScreenGeometry.swift */,
+				AA0000000000000000000028 /* SelectionHUDView.swift */,
+				AA0000000000000000000030 /* SelectionOverlayController.swift */,
+				AA0000000000000000000032 /* SelectionOverlayView.swift */,
+				AA0000000000000000000034 /* SelectionSession.swift */,
+				AA0000000000000000000036 /* WindowDetector.swift */,
+			);
+			path = "Screenshot/Capture";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000068 /* Scroll */ = {
+			isa = PBXGroup;
+			children = (
+				AE0000000000000000000001 /* HorizontalImageStitcher.swift */,
+				AF0000000000000000000001 /* LongImageStitcher.swift */,
+				AA0000000000000000000038 /* ImageStitcher.swift */,
+				AA0000000000000000000040 /* ScrollCaptureController.swift */,
+				AA0000000000000000000042 /* ScrollControlPanelView.swift */,
+			);
+			path = "Screenshot/Scroll";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000069 /* ColorPicker */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000044 /* ColorPickerController.swift */,
+				AA0000000000000000000046 /* ColorSampler.swift */,
+			);
+			path = "Screenshot/ColorPicker";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000070 /* Editor */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000048 /* AnnotationCanvasView.swift */,
+				AA0000000000000000000050 /* AnnotationEditorView.swift */,
+				AA0000000000000000000052 /* AnnotationEditorWindowController.swift */,
+				AA0000000000000000000054 /* AnnotationRenderer.swift */,
+				AA0000000000000000000056 /* AnnotationStore.swift */,
+			);
+			path = "Screenshot/Editor";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000071 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000058 /* KeyRecorderView.swift */,
+				AA0000000000000000000060 /* SettingsPanelView.swift */,
+			);
+			path = "Screenshot/Settings";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000072 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000063 /* Screenshot.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000073 = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000064 /* App */,
+				AA0000000000000000000065 /* Models */,
+				AA0000000000000000000066 /* Services */,
+				AA0000000000000000000067 /* Capture */,
+				AA0000000000000000000068 /* Scroll */,
+				AA0000000000000000000069 /* ColorPicker */,
+				AA0000000000000000000070 /* Editor */,
+				AA0000000000000000000071 /* Settings */,
+				AA0000000000000000000062 /* Info.plist */,
+				AA0000000000000000000072 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AA0000000000000000000075 /* Screenshot */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA0000000000000000000080 /* Build configuration list for PBXNativeTarget "Screenshot" */;
+			buildPhases = (
+				AA0000000000000000000076 /* Sources */,
+				AA0000000000000000000077 /* Frameworks */,
+				AA0000000000000000000078 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Screenshot;
+			productName = Screenshot;
+			productReference = AA0000000000000000000063 /* Screenshot.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AA0000000000000000000074 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1620;
+				LastUpgradeCheck = 1620;
+				TargetAttributes = {
+					AA0000000000000000000075 = {
+						CreatedOnToolsVersion = 16.2;
+					};
+				};
+			};
+			buildConfigurationList = AA0000000000000000000079 /* Build configuration list for PBXProject "Screenshot" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				zh_CN,
+			);
+			mainGroup = AA0000000000000000000073;
+			productRefGroup = AA0000000000000000000072 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AA0000000000000000000075 /* Screenshot */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AA0000000000000000000078 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AA0000000000000000000076 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AE0000000000000000000002 /* HorizontalImageStitcher.swift in Sources */,
+				AF0000000000000000000002 /* LongImageStitcher.swift in Sources */,
+				AG0000000000000000000002 /* PinWindowController.swift in Sources */,
+				AD0000000000000000000002 /* TextRecognitionService.swift in Sources */,
+				AC0000000000000000000002 /* InlineAnnotationViews.swift in Sources */,
+				AB0000000000000000000002 /* AppActivation.swift in Sources */,
+				AA0000000000000000000003 /* AppCoordinator.swift in Sources */,
+				AA0000000000000000000005 /* AppDelegate.swift in Sources */,
+				AA0000000000000000000007 /* ScreenshotApp.swift in Sources */,
+				AA0000000000000000000009 /* Annotation.swift in Sources */,
+				AA0000000000000000000011 /* AppSettings.swift in Sources */,
+				AA0000000000000000000013 /* ColorHex.swift in Sources */,
+				AA0000000000000000000015 /* Hotkey.swift in Sources */,
+				AA0000000000000000000017 /* HotkeyManager.swift in Sources */,
+				AA0000000000000000000019 /* ImageExporter.swift in Sources */,
+				AA0000000000000000000021 /* PermissionManager.swift in Sources */,
+				AA0000000000000000000023 /* ToastPresenter.swift in Sources */,
+				AA0000000000000000000025 /* CaptureEngine.swift in Sources */,
+				AA0000000000000000000027 /* ScreenGeometry.swift in Sources */,
+				AA0000000000000000000029 /* SelectionHUDView.swift in Sources */,
+				AA0000000000000000000031 /* SelectionOverlayController.swift in Sources */,
+				AA0000000000000000000033 /* SelectionOverlayView.swift in Sources */,
+				AA0000000000000000000035 /* SelectionSession.swift in Sources */,
+				AA0000000000000000000037 /* WindowDetector.swift in Sources */,
+				AA0000000000000000000039 /* ImageStitcher.swift in Sources */,
+				AA0000000000000000000041 /* ScrollCaptureController.swift in Sources */,
+				AA0000000000000000000043 /* ScrollControlPanelView.swift in Sources */,
+				AA0000000000000000000045 /* ColorPickerController.swift in Sources */,
+				AA0000000000000000000047 /* ColorSampler.swift in Sources */,
+				AA0000000000000000000049 /* AnnotationCanvasView.swift in Sources */,
+				AA0000000000000000000051 /* AnnotationEditorView.swift in Sources */,
+				AA0000000000000000000053 /* AnnotationEditorWindowController.swift in Sources */,
+				AA0000000000000000000055 /* AnnotationRenderer.swift in Sources */,
+				AA0000000000000000000057 /* AnnotationStore.swift in Sources */,
+				AA0000000000000000000059 /* KeyRecorderView.swift in Sources */,
+				AA0000000000000000000061 /* SettingsPanelView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		AA0000000000000000000081 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA0000000000000000000082 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		AA0000000000000000000083 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Developer ID Application";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = XP7EW6684X;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Screenshot/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.snso.screenshot;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA0000000000000000000084 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Developer ID Application";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = XP7EW6684X;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Screenshot/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.snso.screenshot;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AA0000000000000000000079 /* Build configuration list for PBXProject "Screenshot" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000081 /* Debug */,
+				AA0000000000000000000082 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000080 /* Build configuration list for PBXNativeTarget "Screenshot" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000083 /* Debug */,
+				AA0000000000000000000084 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AA0000000000000000000074 /* Project object */;
+}

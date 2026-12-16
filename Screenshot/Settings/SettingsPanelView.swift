@@ -1,0 +1,680 @@
+//
+//  SettingsPanelView.swift
+//  职责：点击状态栏相机图标弹出的设置面板（MenuBarExtra .window）。
+//  五个标签页：通用（保存/格式/动作/取色/选区/自启）、快捷键、长截图、标注默认样式、权限。
+//
+
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+private enum SettingsTab: String, CaseIterable, Identifiable {
+    case general
+    case shortcuts
+    case scroll
+    case annotation
+    case permissions
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "通用"
+        case .shortcuts: return "快捷键"
+        case .scroll: return "长截图"
+        case .annotation: return "标注"
+        case .permissions: return "权限"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .shortcuts: return "keyboard"
+        case .scroll: return "arrow.up.arrow.down"
+        case .annotation: return "pencil.tip"
+        case .permissions: return "lock.shield"
+        }
+    }
+}
+
+struct SettingsPanelView: View {
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var permissions = PermissionManager.shared
+    @ObservedObject private var hotkeyManager = HotkeyManager.shared
+
+    @State private var selectedTab: SettingsTab = .general
+    @State private var alertMessage: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            tabBar
+            Divider()
+            ScrollView {
+                Group {
+                    switch selectedTab {
+                    case .general: generalTab
+                    case .shortcuts: shortcutsTab
+                    case .scroll: scrollTab
+                    case .annotation: annotationTab
+                    case .permissions: permissionsTab
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(width: 480, height: 580)
+        .alert("提示", isPresented: Binding(get: { alertMessage != nil }, set: { if !$0 { alertMessage = nil } })) {
+            Button("好") { alertMessage = nil }
+        } message: {
+            Text(alertMessage ?? "")
+        }
+    }
+
+    // MARK: - 顶部
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "camera.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.accentColor))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("截图工具")
+                    .font(.system(size: 15, weight: .semibold))
+                Text("原生截图 · 标注 · 滚动长图 · 取色")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                Text("退出").font(.system(size: 12))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("退出截图工具")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(SettingsTab.allCases) { tab in
+                let active = selectedTab == tab
+                Button {
+                    selectedTab = tab
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 14, weight: .medium))
+                        Text(tab.title)
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(active ? Color.accentColor.opacity(0.12) : Color.clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+    }
+
+    // MARK: - 通用
+
+    private var generalTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsSection("保存与导出") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("保存目录")
+                        .font(.system(size: 12.5))
+                    HStack(spacing: 8) {
+                        Text(abbreviatedPath(settings.saveDirectory))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                        Button("选择…") { chooseSaveDirectory() }
+                            .controlSize(.small)
+                        Button("打开") { settings.revealSaveDirectoryInFinder() }
+                            .controlSize(.small)
+                    }
+                }
+
+                SettingRowLabel(title: "导出格式") {
+                    Picker("", selection: $settings.exportFormat) {
+                        ForEach(ExportFormat.allCases) { format in
+                            Text(format == .png ? "PNG" : "JPEG").tag(format)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 140)
+                    .controlSize(.small)
+                }
+
+                if settings.exportFormat == .jpeg {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text("JPEG 质量").font(.system(size: 12.5))
+                            Spacer()
+                            Text("\(Int((settings.jpegQuality * 100).rounded()))%")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: $settings.jpegQuality, in: 0.3...1.0, step: 0.01)
+                            .controlSize(.small)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingRowLabel(title: "截图后动作") {
+                        Picker("", selection: $settings.postCaptureAction) {
+                            ForEach(PostCaptureAction.allCases) { action in
+                                Text(action.title).tag(action)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 170)
+                        .controlSize(.small)
+                    }
+                    Text(settings.postCaptureAction.subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            SettingsSection("取色器") {
+                SettingRowLabel(title: "默认复制格式") {
+                    Picker("", selection: $settings.colorCopyFormat) {
+                        ForEach(ColorFormat.allCases) { format in
+                            Text(format.title).tag(format)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 170)
+                    .controlSize(.small)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("最近拾取颜色")
+                            .font(.system(size: 12.5))
+                        Spacer()
+                        if !settings.recentColors.isEmpty {
+                            Button("清空") { settings.recentColors.removeAll() }
+                                .controlSize(.mini)
+                                .buttonStyle(.link)
+                        }
+                    }
+                    if settings.recentColors.isEmpty {
+                        Text("暂无记录，使用取色器后会自动保存在这里。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(24), spacing: 8), count: 10), alignment: .leading, spacing: 8) {
+                            ForEach(settings.recentColors, id: \.self) { hex in
+                                Button {
+                                    copyRecentColor(hex)
+                                } label: {
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(RGBAColor(hex: hex)?.swiftUIColor ?? Color.gray)
+                                        .frame(width: 24, height: 24)
+                                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .help("点击复制 \(hex)")
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection("选区行为") {
+                Toggle(isOn: $settings.enableWindowSnap) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("自动识别窗口并吸附").font(.system(size: 12.5))
+                        Text("鼠标悬浮自动高亮窗口，拖拽时吸附到窗口边界；点击高亮窗口可直接选中其区域。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+                Toggle(isOn: $settings.enableElementRecognition) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("界面元素识别").font(.system(size: 12.5))
+                        Text("自动识别按钮、输入框等界面元素并优先高亮/吸附，需要辅助功能权限；未授权时自动降级为窗口识别并提示。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+
+            SettingsSection("启动") {
+                Toggle(isOn: Binding(get: { settings.launchAtLogin }, set: { newValue in
+                    if let error = settings.setLaunchAtLogin(newValue) {
+                        alertMessage = "设置开机自启失败：\(error)"
+                    }
+                })) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("开机自启").font(.system(size: 12.5))
+                        Text("由系统登录项（SMAppService）管理；开发运行时如提示失败，将应用移至“应用程序”后再试。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+        }
+    }
+
+    // MARK: - 快捷键
+
+    private var shortcutsTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsSection("全局快捷键") {
+                VStack(spacing: 2) {
+                    ForEach(Array(HotkeyAction.allCases.enumerated()), id: \.element) { index, action in
+                        HStack(spacing: 10) {
+                            Image(systemName: action.symbolName)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(action.title)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                Text(action.subtitle)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 6)
+                            KeyRecorderView(hotkey: settings.hotkey(for: action),
+                                            onRecord: { newHotkey in
+                                                if let error = HotkeyManager.shared.updateHotkey(for: action, to: newHotkey, in: settings) {
+                                                    alertMessage = error
+                                                }
+                                            },
+                                            onInvalid: { message in
+                                                alertMessage = message
+                                            })
+                                .frame(width: 156, height: 28)
+                        }
+                        .padding(.vertical, 6)
+                        if index < HotkeyAction.allCases.count - 1 {
+                            Divider().opacity(0.6)
+                        }
+                    }
+                }
+            }
+
+            HStack {
+                Button {
+                    if let error = HotkeyManager.shared.resetToDefaults(in: settings) {
+                        alertMessage = error
+                    }
+                } label: {
+                    Label("恢复默认快捷键", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Spacer()
+            }
+
+            Text("点击右侧快捷键框后按下新组合（需包含 ⌘ / ⌥ / ⌃）；Esc 取消录入。若与其它应用或系统快捷键冲突，会弹窗提示并保留原设置。默认：区域截图 ⌘1，钉图 ⌘2。")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - 长截图
+
+    private var scrollTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsSection("拼接参数") {
+                SettingSlider(title: "重叠像素",
+                              valueText: "\(settings.scrollOverlap) px",
+                              value: Binding(get: { Double(settings.scrollOverlap) },
+                                             set: { settings.scrollOverlap = Int($0.rounded()) }),
+                              range: 24...600,
+                              step: 4)
+                Text("拼接时相邻帧要求保留的最小重叠区域（像素）。选区较小时会限制可接受的最大单次滚动距离；值越大对齐越稳，默认 120 px。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SettingsSection("使用提示") {
+                VStack(alignment: .leading, spacing: 6) {
+                    tipLine("长截图会自动连续抓帧；在选区内正常滚动即可，无需开启自动滚动或点击“捕获下一帧”。")
+                    tipLine("长截图期间会临时拦截鼠标移动事件，避免目标窗口出现悬停高亮影响拼接；滚轮滚动与指针移动仍正常。")
+                    tipLine("工具栏和预览窗会固定在合适位置且不抢焦点；按 Esc 可退出，点“完成”进入标注编辑。")
+                    tipLine("已支持上下/左右滚动、反向回看以及固定表头、左侧冻结列；页面中的动态视频或轮播仍可能影响匹配。")
+                }
+            }
+        }
+    }
+
+    // MARK: - 标注默认样式
+
+    private var annotationTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsSection("默认样式预设") {
+                SettingSlider(title: "箭头 / 线条粗细",
+                              valueText: String(format: "%.1f pt", settings.arrowThickness),
+                              value: $settings.arrowThickness,
+                              range: 1...12,
+                              step: 0.5)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("默认颜色")
+                        .font(.system(size: 12.5))
+                    HStack(spacing: 8) {
+                        ForEach(Array(RGBAColor.palette.enumerated()), id: \.offset) { _, color in
+                            let selected = color.hexString == settings.annotationColorHex.uppercased()
+                            Button {
+                                settings.annotationColorHex = color.hexString
+                            } label: {
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(color.swiftUIColor)
+                                    .frame(width: 24, height: 24)
+                                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.18), lineWidth: selected ? 2 : 1))
+                            }
+                            .buttonStyle(.plain)
+                            .help(color.hexString)
+                        }
+                        Spacer(minLength: 0)
+                        ColorPicker("", selection: Binding(get: {
+                            settings.defaultAnnotationColor.swiftUIColor
+                        }, set: { newColor in
+                            let ns = NSColor(newColor).usingColorSpace(.sRGB) ?? NSColor.systemRed
+                            settings.annotationColorHex = RGBAColor.from(nsColor: ns).hexString
+                        }), supportsOpacity: false)
+                            .labelsHidden()
+                            .frame(width: 36)
+                    }
+                }
+
+                SettingSlider(title: "马赛克块大小",
+                              valueText: "\(Int(settings.mosaicBlockSize.rounded())) pt",
+                              value: $settings.mosaicBlockSize,
+                              range: 4...48,
+                              step: 1)
+                SettingSlider(title: "放大镜倍率",
+                              valueText: String(format: "%.1fx", settings.magnifierZoom),
+                              value: $settings.magnifierZoom,
+                              range: 1.5...4.0,
+                              step: 0.1)
+            }
+
+            HStack {
+                Button {
+                    settings.arrowThickness = 4
+                    settings.annotationColorHex = "#FF3B30"
+                    settings.mosaicBlockSize = 16
+                    settings.magnifierZoom = 2.0
+                } label: {
+                    Label("恢复默认样式", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Spacer()
+            }
+
+            Text("以上为新建标注的默认值；在标注编辑器中仍可对单个标注实时调整颜色、粗细、字号、马赛克块大小和放大镜倍率，并支持撤销/重做。")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - 权限
+
+    private var permissionsTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("系统权限")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button {
+                    permissions.refresh()
+                } label: {
+                    Label("重新检测", systemImage: "arrow.clockwise")
+                        .font(.system(size: 11.5))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            PermissionCard(title: "屏幕录制",
+                           symbol: "rectangle.dashed.badge.record",
+                           granted: permissions.screenRecordingGranted,
+                           description: "捕获屏幕画面必需：区域截图、滚动长截图都依赖它。首次请求时系统会弹出授权窗口；授权后如截图仍失败，请退出并重新打开本应用。",
+                           actions: {
+                               HStack(spacing: 8) {
+                                   if !permissions.screenRecordingGranted {
+                                       Button("请求授权") { permissions.requestScreenRecording() }
+                                           .buttonStyle(.borderedProminent)
+                                           .controlSize(.small)
+                                   }
+                                   Button("打开系统设置") { permissions.openScreenRecordingSettings() }
+                                       .buttonStyle(.bordered)
+                                       .controlSize(.small)
+                               }
+                           })
+
+            PermissionCard(title: "辅助功能",
+                           symbol: "accessibility",
+                           granted: permissions.accessibilityGranted,
+                           description: "用于区域截图的界面元素自动识别（AXUIElement）。未授权时：元素识别自动降级为窗口识别并提示；截图与长截图不受影响。",
+                           actions: {
+                               HStack(spacing: 8) {
+                                   if !permissions.accessibilityGranted {
+                                       Button("请求授权") { permissions.requestAccessibility(prompt: true) }
+                                           .buttonStyle(.borderedProminent)
+                                           .controlSize(.small)
+                                   }
+                                   Button("打开系统设置") { permissions.openAccessibilitySettings() }
+                                       .buttonStyle(.bordered)
+                                       .controlSize(.small)
+                               }
+                           })
+
+            SettingsSection("权限说明与已知限制") {
+                VStack(alignment: .leading, spacing: 6) {
+                    tipLine("元素识别依赖目标应用暴露 Accessibility 信息，自绘界面/游戏可能识别不到元素，此时会回退到窗口级识别。")
+                    tipLine("屏幕录制与辅助功能都是系统 TCC 运行时授权，没有对应的 Info.plist 权限描述 key；Info.plist 只需设置 LSUIElement = true（状态栏 Agent 应用）。")
+                    tipLine("DRM 受保护内容（流媒体等）受系统保护，无法被截图或取色捕获。")
+                    tipLine("")
+                    tipLine("多屏截图、取色依赖屏幕录制权限正常授权；跨不同缩放比屏幕的选区会统一按主屏比例尺合成。")
+                    tipLine("全局快捷键基于 Carbon RegisterEventHotKey：已注册的系统/第三方快捷键可能无法注册，此时会弹窗提示冲突并保留旧快捷键。")
+                }
+            }
+        }
+    }
+
+    // MARK: - 工具方法
+
+    private func abbreviatedPath(_ path: String) -> String {
+        let home = NSHomeDirectory()
+        if path.hasPrefix(home) {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
+    }
+
+    private func chooseSaveDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = settings.resolvedSaveDirectoryURL()
+        panel.message = "选择截图默认保存目录"
+        panel.prompt = "选择"
+        if panel.runModal() == .OK, let url = panel.url {
+            settings.saveDirectory = url.path
+        }
+    }
+
+    private func copyRecentColor(_ hex: String) {
+        guard let color = RGBAColor(hex: hex) else { return }
+        let format = settings.colorCopyFormat
+        let value = format.value(for: color)
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(value, forType: .string)
+        ToastPresenter.shared.show("已复制 \(format.shortTitle)  \(value)")
+    }
+
+    private func tipLine(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text("•").font(.system(size: 11.5))
+            Text(text)
+                .font(.system(size: 11.5))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.secondary)
+    }
+}
+
+// MARK: - 通用小组件
+
+private struct SettingsSection<Content: View>: View {
+    let title: String
+    let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+            content
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
+    }
+}
+
+private struct SettingRowLabel<Content: View>: View {
+    let title: String
+    let content: Content
+
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 12.5))
+            Spacer()
+            content
+        }
+    }
+}
+
+private struct SettingSlider: View {
+    let title: String
+    let valueText: String
+    let value: Binding<Double>
+    let range: ClosedRange<Double>
+    let step: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12.5))
+                Spacer()
+                Text(valueText)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: range, step: step)
+                .controlSize(.small)
+        }
+    }
+}
+
+private struct PermissionCard<Actions: View>: View {
+    let title: String
+    let symbol: String
+    let granted: Bool
+    let description: String
+    let actions: Actions
+
+    init(title: String, symbol: String, granted: Bool, description: String, @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.symbol = symbol
+        self.granted = granted
+        self.description = description
+        self.actions = actions()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 22)
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                HStack(spacing: 4) {
+                    Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 12))
+                    Text(granted ? "已授权" : "未授权")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(granted ? Color.green : Color.orange)
+            }
+            Text(description)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            actions
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
+    }
+}
