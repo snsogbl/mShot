@@ -14,8 +14,10 @@ struct ScreenshotApp: App {
         MenuBarExtra {
             SettingsPanelView()
         } label: {
-            Image(systemName: "camera")
-                .accessibilityLabel("截图工具")
+            Image("MenuBarIcon")
+                .renderingMode(.template)
+                .frame(width: 18, height: 18)
+                .accessibilityLabel("墨截")
         }
         .menuBarExtraStyle(.window)
     }

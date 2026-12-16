@@ -84,9 +84,7 @@ struct SelectionHUDView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(width: 700, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
-        .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+        .background(GlassBarBackground(cornerRadius: 14))
         .onExitCommand { session.cancel() }
     }
 }

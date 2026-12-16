@@ -66,7 +66,6 @@ final class PinWindowController: NSObject {
     let image: CGImage
     let imageScale: CGFloat
     let naturalSize: CGSize
-    let displayImage: NSImage
     weak var manager: PinController?
 
     let panel: PinPanel
@@ -86,10 +85,10 @@ final class PinWindowController: NSObject {
 
     init(image: CGImage, imageScale: CGFloat, manager: PinController) {
         self.image = image
-        self.imageScale = max(1, imageScale)
-        self.naturalSize = CGSize(width: max(1, CGFloat(image.width) / max(1, imageScale)),
-                                  height: max(1, CGFloat(image.height) / max(1, imageScale)))
-        self.displayImage = ImageExporter.nsImage(from: image)
+        let effectiveScale = max(1, imageScale)
+        self.imageScale = effectiveScale
+        self.naturalSize = CGSize(width: max(1, CGFloat(image.width) / effectiveScale),
+                                  height: max(1, CGFloat(image.height) / effectiveScale))
         self.manager = manager
 
         let rect = NSRect(origin: .zero, size: naturalSize)
@@ -267,7 +266,7 @@ final class PinWindowController: NSObject {
     // MARK: - 右键菜单动作
 
     func copyImage() {
-        ImageExporter.copyToPasteboard(image)
+        ImageExporter.copyToPasteboard(image, scale: imageScale)
         manager?.rememberCopiedImage(image, imageScale: imageScale)
         ToastPresenter.shared.show("已复制贴图到剪贴板")
     }
@@ -490,13 +489,18 @@ final class PinContentView: NSView {
         let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
-        if let owner {
-            owner.displayImage.draw(in: rect,
-                                    from: .zero,
-                                    operation: .sourceOver,
-                                    fraction: 1.0,
-                                    respectFlipped: true,
-                                    hints: [.interpolation: NSImageInterpolation.high])
+        if let owner, let ctx = NSGraphicsContext.current?.cgContext {
+            // 直接按底层像素绘制，避免 NSImage 逻辑尺寸与目标点尺寸不一致时被二次缩放。
+            // 贴图处于原始大小时按设备像素 1:1 拷贝（禁用插值）；用户缩放后才使用高质量插值。
+            let backing = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+            let deviceW = rect.width * backing
+            let deviceH = rect.height * backing
+            let isPixelExact = abs(CGFloat(owner.image.width) - deviceW) < 0.01
+                && abs(CGFloat(owner.image.height) - deviceH) < 0.01
+            ctx.saveGState()
+            ctx.interpolationQuality = isPixelExact ? .none : .high
+            ctx.draw(owner.image, in: rect)
+            ctx.restoreGState()
         }
         NSGraphicsContext.restoreGraphicsState()
 

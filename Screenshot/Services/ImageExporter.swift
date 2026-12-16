@@ -55,16 +55,19 @@ enum ImageExporter {
         return data as Data
     }
 
-    static func nsImage(from image: CGImage) -> NSImage {
-        NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    static func nsImage(from image: CGImage, scale: CGFloat = 1.0) -> NSImage {
+        let s = max(scale, 0.01)
+        let size = NSSize(width: CGFloat(image.width) / s,
+                          height: CGFloat(image.height) / s)
+        return NSImage(cgImage: image, size: size)
     }
 
     // MARK: - 剪贴板
 
-    static func copyToPasteboard(_ image: CGImage) {
+    static func copyToPasteboard(_ image: CGImage, scale: CGFloat = 1.0) {
         let pb = NSPasteboard.general
         pb.clearContents()
-        let ns = nsImage(from: image)
+        let ns = nsImage(from: image, scale: scale)
         pb.writeObjects([ns])
         // 同时写入 PNG 数据，方便部分应用读取无损格式
         if let png = imageData(from: image, format: .png, jpegQuality: 1.0) {

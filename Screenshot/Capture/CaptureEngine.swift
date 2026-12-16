@@ -110,19 +110,48 @@ final class CaptureEngine {
                                    height: intersection.height)
             let pixelWidth = max(1, Int((intersection.width * scale).rounded()))
             let pixelHeight = max(1, Int((intersection.height * scale).rounded()))
+            let desiredLeftPx = Int(((intersection.minX - screen.frame.minX) * scale).rounded())
+            let desiredTopPx = Int(((screen.frame.maxY - intersection.maxY) * scale).rounded())
+
+            // macOS ScreenCaptureKit 在 display sourceRect 含非整数点坐标（Retina 上常见的
+            // .5pt 对齐）时，输出画面右侧会出现透明/黑边并发生轻微重采样。
+            // 将捕获范围向外扩到整数点，再按目标像素矩形裁回，既保持像素级选区精度也避免黑边和发虚。
+            let expandedX = max(0, localRect.minX.rounded(.down))
+            let expandedY = max(0, localRect.minY.rounded(.down))
+            let expandedMaxX = min(screen.frame.width, localRect.maxX.rounded(.up))
+            let expandedMaxY = min(screen.frame.height, localRect.maxY.rounded(.up))
+            let expandedRect = CGRect(x: expandedX,
+                                      y: expandedY,
+                                      width: max(1, expandedMaxX - expandedX),
+                                      height: max(1, expandedMaxY - expandedY))
+            let captureWidth = max(1, Int((expandedRect.width * scale).rounded()))
+            let captureHeight = max(1, Int((expandedRect.height * scale).rounded()))
 
             let filter = SCContentFilter(display: scDisplay, excludingWindows: own)
             let config = SCStreamConfiguration()
-            config.sourceRect = localRect
-            config.width = pixelWidth
-            config.height = pixelHeight
+            config.sourceRect = expandedRect
+            config.width = captureWidth
+            config.height = captureHeight
             config.showsCursor = false
             config.captureResolution = .best
             config.backgroundColor = .clear
 
             do {
                 let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-                pieces.append(Piece(image: image, intersection: intersection))
+                let cropX = desiredLeftPx - Int((expandedRect.minX * scale).rounded())
+                let cropY = desiredTopPx - Int((expandedRect.minY * scale).rounded())
+                let cropRect = CGRect(x: cropX, y: cropY, width: pixelWidth, height: pixelHeight)
+                    .intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                let finalImage: CGImage
+                if cropRect.width == CGFloat(image.width), cropRect.height == CGFloat(image.height),
+                   cropRect.minX == 0, cropRect.minY == 0 {
+                    finalImage = image
+                } else if let cropped = image.cropping(to: cropRect) {
+                    finalImage = cropped
+                } else {
+                    finalImage = image
+                }
+                pieces.append(Piece(image: finalImage, intersection: intersection))
             } catch {
                 throw CaptureError.captureFailed(error.localizedDescription)
             }

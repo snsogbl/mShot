@@ -717,7 +717,7 @@ final class AnnotationStore: ObservableObject {
     @discardableResult
     func copyToPasteboard() -> Bool {
         let image = renderAnnotatedImage()
-        ImageExporter.copyToPasteboard(image)
+        ImageExporter.copyToPasteboard(image, scale: imageScale)
         PinController.shared.rememberCopiedImage(image, imageScale: imageScale)
         return !annotations.isEmpty
     }

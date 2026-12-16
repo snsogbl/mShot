@@ -19,18 +19,36 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 与滚动长截图工具栏统一的浅色悬浮条背景
-struct FloatingBarBackground: View {
+/// 全局统一的系统材质玻璃背景（跟随浅色/深色外观，带高光、描边与柔和阴影）
+struct GlassBarBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
     var cornerRadius: CGFloat = 14
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color.white.opacity(0.96))
+            .fill(.regularMaterial)
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.8)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.10 : 0.26),
+                                Color.white.opacity(0.015)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .allowsHitTesting(false)
             )
-            .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10),
+                        lineWidth: 0.8
+                    )
+            )
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.18), radius: 14, y: 5)
     }
 }
 
@@ -78,14 +96,13 @@ struct InlineToolbarView: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 6)
-        .background(FloatingBarBackground())
-        .environment(\.colorScheme, .light)
+        .background(GlassBarBackground(cornerRadius: 14))
     }
 
     private var divider: some View {
         Divider()
             .frame(height: 22)
-            .overlay(Color.black.opacity(0.10))
+            .overlay(Color.primary.opacity(0.14))
             .padding(.horizontal, 2)
     }
 
@@ -97,8 +114,8 @@ struct InlineToolbarView: View {
             Image(systemName: "cursorarrow")
                 .font(.system(size: 13.5, weight: .semibold))
                 .frame(width: 32, height: 28)
-                .foregroundStyle(active ? Color.white : Color.primary.opacity(0.85))
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(active ? Color.accentColor : Color.clear))
+                .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.82))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
         }
         .buttonStyle(.plain)
         .inlineHelp("选择 / 移动 / 缩放（双击文字可编辑）")
@@ -132,8 +149,8 @@ struct InlineToolbarView: View {
             Image(systemName: kind.symbolName)
                 .font(.system(size: 13.5, weight: .medium))
                 .frame(width: 32, height: 28)
-                .foregroundStyle(active ? Color.white : Color.primary.opacity(0.85))
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(active ? Color.accentColor : Color.clear))
+                .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.82))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
         }
         .buttonStyle(.plain)
         .inlineHelp("\(kind.title)：\(kind.helpText)")
@@ -285,8 +302,7 @@ struct InlineControlBarView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(width: 900, alignment: .leading)
-        .background(FloatingBarBackground())
-        .environment(\.colorScheme, .light)
+        .background(GlassBarBackground(cornerRadius: 14))
     }
 
     // MARK: - 不同标注类型对应不同的样式控件
@@ -527,9 +543,7 @@ private struct InlineTooltipView: View {
             .frame(maxWidth: 300, alignment: .leading)
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.regularMaterial))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
-            .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+            .background(GlassBarBackground(cornerRadius: 9))
     }
 }
 

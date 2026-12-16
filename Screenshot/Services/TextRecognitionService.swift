@@ -249,6 +249,6 @@ private struct OCRResultView: View {
         }
         .padding(16)
         .frame(width: 480)
-        .background(.regularMaterial)
+        .background(GlassBarBackground(cornerRadius: 14))
     }
 }

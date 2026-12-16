@@ -79,7 +79,7 @@ struct ScrollPreviewView: View {
 
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white)
+                .fill(.regularMaterial)
 
             if let preview = session.previewImage, meta != nil {
                 Image(nsImage: preview)
@@ -100,7 +100,7 @@ struct ScrollPreviewView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color(red: 0.23, green: 0.51, blue: 0.96), lineWidth: 1.5)
+                .strokeBorder(Color.accentColor.opacity(0.72), lineWidth: 1.2)
         )
     }
 
@@ -199,7 +199,7 @@ struct ScrollControlPanelView: View {
     }
 
     private var displayColor: Color {
-        session.hasWarning ? Color(red: 0.91, green: 0.46, blue: 0.05) : Color(red: 0.20, green: 0.24, blue: 0.30)
+        session.hasWarning ? Color.orange : Color.primary.opacity(0.86)
     }
 
     var body: some View {
@@ -215,14 +215,7 @@ struct ScrollControlPanelView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.96))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.8)
-        )
+        .background(GlassBarBackground(cornerRadius: 14))
         .fixedSize()
         .onReceive(accessTimer) { _ in
             session.refreshAccess()
@@ -262,9 +255,9 @@ struct ScrollControlPanelView: View {
             }
         }
         .padding(3)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.06)))
-        .disabled(session.frameCount > 1 || session.isAutoRunning)
-        .opacity(session.frameCount > 1 || session.isAutoRunning ? 0.55 : 1)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .disabled(session.frameCount > 1)
+        .opacity(session.frameCount > 1 ? 0.55 : 1)
     }
 
     private func directionButton(_ dir: ScrollDirection) -> some View {
@@ -274,56 +267,25 @@ struct ScrollControlPanelView: View {
         } label: {
             Text(dir.title)
                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color(red: 0.11, green: 0.16, blue: 0.23) : Color(red: 0.36, green: 0.42, blue: 0.50))
+                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                 .frame(width: 42, height: 24)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(selected ? Color(red: 0.90, green: 0.93, blue: 0.97) : Color.clear)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(selected ? Color.accentColor.opacity(0.16) : Color.clear)
                 )
         }
         .buttonStyle(.plain)
-    }
-
-    private var autoScrollButton: some View {
-        Button {
-            session.toggleAuto()
-        } label: {
-            HStack(spacing: 6) {
-                ZStack {
-                    Circle().fill(Color.black.opacity(0.07)).frame(width: 24, height: 24)
-                    Image(systemName: session.isAutoRunning ? "stop.fill" : "play.fill")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color(red: 0.14, green: 0.18, blue: 0.24))
-                }
-                Text(session.isAutoRunning ? "停止" : "自动滚动")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Color(red: 0.16, green: 0.20, blue: 0.26))
-                    .frame(minWidth: 52, alignment: .leading)
-            }
-        }
-        .buttonStyle(.plain)
-        .help(session.accessTrusted ? "自动滚动（鼠标移出选区会暂停）" : "自动滚动需要辅助功能权限")
     }
 
     private var pinButton: some View {
         Button {
             session.pinToScreen()
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                Text("钉住")
-                    .font(.system(size: 12.5, weight: .medium))
-            }
-            .foregroundStyle(Color(red: 0.16, green: 0.20, blue: 0.26))
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.black.opacity(0.07))
-            )
+            Label("钉住", systemImage: "pin.fill")
+                .font(.system(size: 12, weight: .medium))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bordered)
+        .controlSize(.small)
         .help("把当前长截图钉在屏幕上")
     }
 
@@ -331,21 +293,11 @@ struct ScrollControlPanelView: View {
         Button {
             session.finish()
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
-                Text("完成")
-                    .font(.system(size: 12.5, weight: .semibold))
-            }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 12)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color(red: 0.184, green: 0.482, blue: 1.0))
-            )
+            Label("完成", systemImage: "checkmark")
+                .font(.system(size: 12, weight: .semibold))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderedProminent)
+        .controlSize(.small)
         .help("结束滚动截图并在编辑器中预览拼接结果")
     }
 
@@ -354,17 +306,15 @@ struct ScrollControlPanelView: View {
             session.cancel()
         } label: {
             Text("取消")
-                .font(.system(size: 12.5))
-                .foregroundStyle(Color(red: 0.36, green: 0.42, blue: 0.50))
-                .padding(.horizontal, 4)
-                .frame(height: 28)
+                .font(.system(size: 12))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 
     private var divider: some View {
         Rectangle()
-            .fill(Color.black.opacity(0.10))
+            .fill(Color.primary.opacity(0.14))
             .frame(width: 1, height: 24)
     }
 }

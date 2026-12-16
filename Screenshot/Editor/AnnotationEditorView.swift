@@ -70,8 +70,8 @@ struct AnnotationEditorView: View {
             Image(systemName: "cursorarrow")
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 34, height: 30)
-                .foregroundStyle(active ? Color.white : Color.primary.opacity(0.85))
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor : Color.clear))
+                .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.85))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
         }
         .buttonStyle(.plain)
         .help("选择/移动/缩放（点击标注后拖动或拖动手柄；双击文字可编辑）")
@@ -89,8 +89,8 @@ struct AnnotationEditorView: View {
             Image(systemName: kind.symbolName)
                 .font(.system(size: 14, weight: .medium))
                 .frame(width: 34, height: 30)
-                .foregroundStyle(active ? Color.white : Color.primary.opacity(0.85))
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor : Color.clear))
+                .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.85))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
         }
         .buttonStyle(.plain)
         .help("\(kind.title)：\(kind.helpText)")
@@ -284,7 +284,7 @@ struct AnnotationEditorView: View {
                                 .font(.system(size: 13))
                                 .frame(width: 28, height: 26)
                                 .foregroundStyle(Color.red)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
                         }
                         .buttonStyle(.plain)
                         .help("删除选中标注（Delete）")
@@ -316,7 +316,7 @@ struct AnnotationEditorView: View {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 28, height: 26)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -363,8 +363,8 @@ struct AnnotationEditorView: View {
             Image(systemName: symbol)
                 .font(.system(size: 12.5, weight: .medium))
                 .frame(width: 28, height: 26)
-                .foregroundStyle(disabled ? Color.white.opacity(0.25) : Color.primary.opacity(0.9))
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
+                .foregroundStyle(disabled ? Color.primary.opacity(0.25) : Color.primary.opacity(0.9))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -433,10 +433,7 @@ struct AnnotationEditorView: View {
     }
 
     private var panelBackground: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(.ultraThinMaterial)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.10)))
-            .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+        GlassBarBackground(cornerRadius: 12)
     }
 
     // MARK: - 动作

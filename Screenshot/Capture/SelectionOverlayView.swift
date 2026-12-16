@@ -303,9 +303,28 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
                 activeSelectionLocal = inter
             }
         }
+        // 空闲框选阶段：鼠标悬浮命中的窗口/元素区域直接透明（不压暗），只压暗周围
+        var hoverCutLocal: CGRect?
+        if activeSelectionLocal == nil,
+           session.phase == .selecting,
+           !session.isAdjusting,
+           session.selectionRect == nil,
+           let cand = session.hoverCandidate {
+            let clipped = cand.rect.intersection(screenFrame)
+            if !clipped.isNull, clipped.width > 1, clipped.height > 1 {
+                let lr = localRect(fromGlobal: clipped).intersection(boundsRect)
+                if !lr.isNull, lr.width > 1, lr.height > 1 {
+                    hoverCutLocal = lr
+                }
+            }
+        }
         let mask = CGMutablePath()
         mask.addRect(boundsRect)
-        if let cut = activeSelectionLocal { mask.addRect(cut) }
+        if let cut = activeSelectionLocal {
+            mask.addRect(cut)
+        } else if let hoverCut = hoverCutLocal {
+            mask.addRect(hoverCut)
+        }
         ctx.saveGState()
         ctx.addPath(mask)
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.36).cgColor)
@@ -356,10 +375,7 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
             ctx.restoreGState()
         }
 
-        // 1.6) 准备捕获 / 重新捕获 / 文字识别中的提示
-        if (session.phase == .preparingAnnotation || session.isRecapturingInline), let cut = activeSelectionLocal {
-            drawCenterPill(text: "正在捕获画面…", in: cut, ctx: ctx, within: boundsRect)
-        }
+        // 1.6) 文字识别中的提示（捕获过程不再显示提示）
         if session.textExtractionLoading, let cut = activeSelectionLocal {
             drawCenterPill(text: "正在识别文字…", in: cut, ctx: ctx, within: boundsRect)
         }
@@ -370,13 +386,8 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
             if !clipped.isNull, clipped.width > 1, clipped.height > 1 {
                 let lr = localRect(fromGlobal: clipped)
                 if lr.width > 1, lr.height > 1 {
-                    // 半透明高亮 + 双层描边
-                    let fill = cand.kind == .element
-                        ? NSColor.systemBlue.withAlphaComponent(0.14)
-                        : NSColor.white.withAlphaComponent(0.10)
+                    // 区域已从遮罩挖空（完全透明），这里只画描边，不再叠加半透明填充
                     ctx.saveGState()
-                    ctx.setFillColor(fill.cgColor)
-                    ctx.fill(lr)
                     ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.55).cgColor)
                     ctx.setLineWidth(3)
                     ctx.stroke(lr)

@@ -156,7 +156,7 @@ final class AppCoordinator {
             AnnotationEditorWindowController.shared.open(image: image, imageScale: imageScale)
 
         case .copyOriginal:
-            ImageExporter.copyToPasteboard(image)
+            ImageExporter.copyToPasteboard(image, scale: imageScale)
             PinController.shared.rememberCopiedImage(image, imageScale: imageScale)
             ToastPresenter.shared.show("已复制原图到剪贴板，按 \(settings.hotkey(for: .pin).display) 可钉上屏")
 
@@ -177,7 +177,7 @@ final class AppCoordinator {
                                              namePrefix: "Screenshot",
                                              suffix: "")
             if copy {
-                ImageExporter.copyToPasteboard(image)
+                ImageExporter.copyToPasteboard(image, scale: imageScale)
                 PinController.shared.rememberCopiedImage(image, imageScale: imageScale)
                 ToastPresenter.shared.show("已保存并复制：\(url.lastPathComponent)，按 \(settings.hotkey(for: .pin).display) 可钉上屏")
             } else {

@@ -390,7 +390,7 @@ final class SelectionOverlayController {
         guard let store = session?.annotationStore else { return }
         let image = store.renderAnnotatedImage()
         let hadAnnotations = !store.annotations.isEmpty
-        ImageExporter.copyToPasteboard(image)
+        ImageExporter.copyToPasteboard(image, scale: store.imageScale)
         PinController.shared.rememberCopiedImage(image, imageScale: store.imageScale)
         cleanup()
         let pinKey = AppSettings.shared.hotkey(for: .pin).display
@@ -900,8 +900,6 @@ private struct InlineOCRBarView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(width: 500)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        .background(GlassBarBackground(cornerRadius: 14))
     }
 }

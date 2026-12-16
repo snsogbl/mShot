@@ -37,11 +37,10 @@ final class ScrollCaptureSession: ObservableObject {
     let settings: AppSettings
     weak var controller: ScrollCaptureController?
 
-    @Published var status: String = "在选区内滚动即可自动连续截取拼接；也可点击“自动滚动”。"
+    @Published var status: String = "在选区内滚动即可自动连续截取拼接。"
     /// 单行工具栏中短暂展示的提示（nil 时显示帧数与尺寸）
     @Published var notice: String? = nil
     @Published var frameCount: Int = 1
-    @Published var isAutoRunning: Bool = false
     @Published var accessTrusted: Bool = AXIsProcessTrusted()
     @Published private(set) var direction: ScrollDirection = .vertical
     @Published var previewImage: NSImage?
@@ -58,12 +57,8 @@ final class ScrollCaptureSession: ObservableObject {
 
     private var captureTask: Task<Void, Never>?
     private var isShuttingDown = false
-    private var autoPoint: CGPoint?
-    private var noMovementCount = 0
-    private var autoFailureCount = 0
     private var failureStartedAt: Date?
     private var failureWarningShown = false
-    private let autoPausedNotice = "鼠标移出选区，自动滚动已暂停"
 
     var canvasHeight: Int { engine.canvasHeight }
     var canvasWidth: Int { engine.canvasWidth }
@@ -130,15 +125,13 @@ final class ScrollCaptureSession: ObservableObject {
 
     /// 切换滚动方向（仅在第一帧尚未成功拼接时允许）
     func setDirection(_ newDirection: ScrollDirection) {
-        guard newDirection != direction, frameCount == 1, !isAutoRunning else { return }
+        guard newDirection != direction, frameCount == 1 else { return }
         guard let newEngine = LongImageStitcher(firstFrame: firstFrameImage,
                                                 direction: newDirection,
                                                 minOverlapPx: minOverlapPx,
                                                 maxTotalExtent: maxTotalExtent) else { return }
         engine = newEngine
         direction = newDirection
-        noMovementCount = 0
-        autoFailureCount = 0
         resetFailureState()
         setNotice(nil)
         syncViewport()
@@ -173,25 +166,9 @@ final class ScrollCaptureSession: ObservableObject {
     private func captureLoop() async {
         while !Task.isCancelled && !isShuttingDown && controller != nil {
             let tickStart = Date()
-            var autoDidScroll = false
-            if isAutoRunning {
-                let inside = region.contains(NSEvent.mouseLocation)
-                if inside {
-                    if notice == autoPausedNotice { setNotice(nil) }
-                    let step = adaptiveAutoStepPoints()
-                    let point = autoPoint ?? chooseScrollPoint()
-                    postScroll(deltaPoints: step, at: point)
-                    autoDidScroll = true
-                    // 给目标窗口一小段时间响应滚轮事件，再抓取新画面
-                    try? await Task.sleep(nanoseconds: 28_000_000)
-                } else if notice != autoPausedNotice {
-                    status = "自动滚动已暂停：把鼠标移回选区内会继续自动滚动。"
-                    setNotice(autoPausedNotice, warning: true)
-                }
-            }
             if Task.isCancelled || isShuttingDown || controller == nil { break }
             if let frame = try? await CaptureEngine.shared.captureRegion(region, excludeOwnWindows: true).image {
-                processCapturedFrame(frame, autoScrolling: isAutoRunning && autoDidScroll)
+                processCapturedFrame(frame)
             }
             let elapsed = Date().timeIntervalSince(tickStart)
             let delay = max(0.02, 0.10 - elapsed)
@@ -199,19 +176,13 @@ final class ScrollCaptureSession: ObservableObject {
         }
     }
 
-    private func processCapturedFrame(_ frame: CGImage, autoScrolling: Bool) {
-        // 自动滚动时把本轮滚动步长换算成像素，作为重复排版时的幅度先验
-        let expected: Int? = (isAutoRunning && autoScrolling)
-            ? Int((adaptiveAutoStepPoints() * scale).rounded())
-            : nil
-        let outcome = engine.process(frame: frame, expectedShift: expected)
+    private func processCapturedFrame(_ frame: CGImage) {
+        let outcome = engine.process(frame: frame)
         switch outcome {
         case .extended(let shift, let overlap, let added, let prepended):
             frameCount += 1
             resetFailureState()
             setNotice(nil)
-            noMovementCount = 0
-            autoFailureCount = 0
             updatePreviewImage()
             syncViewport()
             let side = prepended ? "头部" : "尾部"
@@ -220,42 +191,15 @@ final class ScrollCaptureSession: ObservableObject {
             frameCount += 1
             resetFailureState()
             setNotice(nil)
-            noMovementCount = 0
-            autoFailureCount = 0
             syncViewport()
             updatePreviewImage()
             let dirText = shift > 0 ? "正向" : "反向"
             status = "已在已拼接区域内\(dirText)移动 \(abs(shift)) px（重叠 \(overlap) px）· 当前视口 \(viewportStart)/\(canvasExtent) px，不会重复拼接"
         case .noMovement:
-            if isAutoRunning && autoScrolling {
-                noMovementCount += 1
-                if noMovementCount >= 4 {
-                    let endName = direction == .vertical ? "底部" : "尽头"
-                    status = "已到达\(endName)（画面不再变化）。共 \(frameCount) 帧，\(canvasWidth)×\(canvasHeight) px，可点击“完成”。"
-                    stopAuto()
-                    setNotice("已到达\(endName)，可点击完成", warning: false)
-                } else if noMovementCount >= 2 {
-                    status = "正在确认是否已到尽头…"
-                    setNotice("正在确认是否已到尽头…", warning: false)
-                }
-            }
+            break
         case .failed:
-            if isAutoRunning && autoScrolling {
-                autoFailureCount += 1
-                if autoFailureCount >= 3 {
-                    status = "连续对齐失败，已停止自动滚动。请往回滚到上一次成功位置后继续，或手动滚动。"
-                    stopAuto()
-                    failureStartedAt = Date()
-                    setNotice("对齐失败，已停止自动滚动", warning: true)
-                } else {
-                    status = "对齐失败，已保持在上一次成功位置…"
-                    setNotice("画面未对齐，保持上次成功位置", warning: true)
-                }
-            } else {
-                handleManualFailure()
-            }
+            handleManualFailure()
         case .limitReached:
-            if isAutoRunning { stopAuto() }
             status = "已达最大拼接范围 \(maxTotalExtent) px，无法继续拼接，请点击“完成”保存或往回滚动。"
             setNotice("已达最大拼接长度 \(maxTotalExtent) px", warning: true)
         }
@@ -281,99 +225,6 @@ final class ScrollCaptureSession: ObservableObject {
     private func resetFailureState() {
         failureStartedAt = nil
         failureWarningShown = false
-    }
-
-    // MARK: - 自动滚动
-
-    func toggleAuto() {
-        if isAutoRunning {
-            stopAuto()
-            status = "已停止自动滚动，可继续在选区内手动滚动自动捕获，或点击“完成”。"
-            setNotice(nil)
-        } else {
-            startAuto()
-        }
-    }
-
-    private func startAuto() {
-        refreshAccess()
-        guard AXIsProcessTrusted() else {
-            status = "自动滚动需要辅助功能权限：请在 系统设置 → 隐私与安全性 → 辅助功能 中勾选本应用。也可以直接在选区内手动滚动。"
-            setNotice("自动滚动需要辅助功能权限", warning: true)
-            PermissionManager.shared.requestAccessibility(prompt: true)
-            return
-        }
-        guard !isAutoRunning else { return }
-        let point = chooseScrollPoint()
-        autoPoint = point
-        noMovementCount = 0
-        autoFailureCount = 0
-        resetFailureState()
-        setNotice(nil)
-        activateTargetApp(at: point)
-        warpMouse(to: point)
-        isAutoRunning = true
-        status = "自动滚动中…（每 0.1 秒抓取一帧，鼠标移出选区会暂停）"
-    }
-
-    private func stopAuto() {
-        if isAutoRunning { isAutoRunning = false }
-    }
-
-    /// 自动滚动步长按选区沿滚动轴的长度自适应（25/35/45/55/65 pt）
-    private func adaptiveAutoStepPoints() -> CGFloat {
-        let axis = direction == .vertical ? region.height : region.width
-        if axis < 300 { return 25 }
-        if axis < 500 { return 35 }
-        if axis < 700 { return 45 }
-        if axis < 900 { return 55 }
-        return 65
-    }
-
-    /// 选区中心（尽量避开工具栏覆盖区域），AppKit 全局坐标
-    private func chooseScrollPoint() -> CGPoint {
-        let panelFrame = controller?.panelFrame ?? .null
-        let center = CGPoint(x: region.midX, y: region.midY)
-        var candidates: [CGPoint] = [center]
-        for fx in [0.25, 0.75] {
-            for fy in [0.25, 0.75] {
-                candidates.append(CGPoint(x: region.minX + region.width * fx, y: region.minY + region.height * fy))
-            }
-        }
-        for p in candidates where !panelFrame.contains(p) {
-            return p
-        }
-        return center
-    }
-
-    private func activateTargetApp(at appKitPoint: CGPoint) {
-        guard let cand = WindowDetector.shared.windowUnder(appKitPoint: appKitPoint), let pid = cand.pid else { return }
-        if let app = NSRunningApplication(processIdentifier: pid) {
-            app.activate(options: [.activateAllWindows])
-        }
-    }
-
-    private func warpMouse(to appKitPoint: CGPoint) {
-        let cgPoint = ScreenGeometry.cgPoint(fromAppKit: appKitPoint)
-        CGWarpMouseCursorPosition(cgPoint)
-        CGAssociateMouseAndMouseCursorPosition(1)
-    }
-
-    private func postScroll(deltaPoints: CGFloat, at appKitPoint: CGPoint) {
-        let value = Int32((-deltaPoints).rounded())
-        guard value != 0 else { return }
-        let event: CGEvent?
-        if direction == .vertical {
-            event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                            wheel1: value, wheel2: 0, wheel3: 0)
-        } else {
-            // 横向滚动：wheel2 负值向右滚动（内容向左移动）
-            event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-                            wheel1: 0, wheel2: value, wheel3: 0)
-        }
-        guard let event else { return }
-        event.location = ScreenGeometry.cgPoint(fromAppKit: appKitPoint)
-        event.post(tap: .cgSessionEventTap)
     }
 
     // MARK: - 完成 / 取消
@@ -432,6 +283,7 @@ final class ScrollCaptureController {
     private var globalEscMonitor: Any?
     private var hoverEventTap: CFMachPort?
     private var hoverRunLoopSource: CFRunLoopSource?
+    private var hoverRegionCGRect: CGRect = .null
     /// 滚动长截图结束/取消后回调（用于关闭选区遮罩）
     var onSessionEnded: (() -> Void)?
 
@@ -532,7 +384,7 @@ final class ScrollCaptureController {
                                        defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
@@ -554,8 +406,8 @@ final class ScrollCaptureController {
         self.panel = panel
         presentPreviewPanel(session: session)
         installEscMonitors()
-        installHoverSuppression()
 
+        installHoverSuppression(region: session.region)
         let center = CGPoint(x: session.region.midX, y: session.region.midY)
         if let target = WindowDetector.shared.windowUnder(appKitPoint: center),
            let pid = target.pid,
@@ -586,24 +438,30 @@ final class ScrollCaptureController {
         }
     }
 
-    /// 长截图期间拦截鼠标移动事件，避免目标应用产生 hover 高亮/变色影响拼接；
-    /// 滚轮、点击等事件原样放行，鼠标指针仍可正常移动以对准滚动区域。
-    private func installHoverSuppression() {
+    /// 在 annotatedSession 层拦截选区内的 mouseMoved：
+    /// 该层位于 WindowServer 完成鼠标指针移动与窗口路由之后，只影响应用收到的悬停事件，
+    /// 不影响系统鼠标指针移动、滚轮、点击与拖拽。
+    private func installHoverSuppression(region: NSRect) {
         removeHoverSuppression()
+        hoverRegionCGRect = ScreenGeometry.cgRect(fromAppKit: region)
         let mask = CGEventMask(1 << CGEventType.mouseMoved.rawValue)
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap,
+        let ref = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap,
                                           place: .headInsertEventTap,
                                           options: .defaultTap,
                                           eventsOfInterest: mask,
-                                          callback: { _, type, event, _ in
-                                              if type == .mouseMoved {
+                                          callback: { _, type, event, refcon in
+                                              guard let refcon else { return Unmanaged.passUnretained(event) }
+                                              let controller = Unmanaged<ScrollCaptureController>.fromOpaque(refcon).takeUnretainedValue()
+                                              if type == .mouseMoved,
+                                                 controller.hoverRegionCGRect.contains(event.location) {
                                                   return nil
                                               }
                                               return Unmanaged.passUnretained(event)
                                           },
-                                          userInfo: nil) else { return }
+                                          userInfo: ref) else { return }
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         hoverEventTap = tap
         hoverRunLoopSource = source
@@ -614,10 +472,11 @@ final class ScrollCaptureController {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
         if let source = hoverRunLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes)
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
         }
         hoverEventTap = nil
         hoverRunLoopSource = nil
+        hoverRegionCGRect = .null
     }
 
     private func removeEscMonitors() {

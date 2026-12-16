@@ -1,0 +1,124 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Package macOS App
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(date +%Y%m%d)-${GITHUB_SHA::7}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build (Release, Universal Binary)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Screenshot.xcodeproj \
+            -scheme Screenshot \
+            -configuration Release \
+            -derivedDataPath build \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            build
+          test -d build/Build/Products/Release/Screenshot.app
+
+      - name: Set version in Info.plist & re-sign (ad-hoc)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          APP="build/Build/Products/Release/Screenshot.app"
+          PLIST="${APP}/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$PLIST"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          lipo -archs "${APP}/Contents/MacOS/Screenshot"
+
+      - name: Package (zip + dmg)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          APP="build/Build/Products/Release/Screenshot.app"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/mShot-${VERSION}-universal.zip"
+
+          DMG_DIR="dist/dmg"
+          mkdir -p "$DMG_DIR"
+          cp -R "$APP" "$DMG_DIR/"
+          ln -s /Applications "$DMG_DIR/Applications"
+          hdiutil create -volname "mShot" -srcfolder "$DMG_DIR" -ov -format UDZO \
+            "dist/mShot-${VERSION}-universal.dmg"
+          rm -rf "$DMG_DIR"
+
+          (cd dist && shasum -a 256 *.zip *.dmg > SHA256SUMS.txt)
+          ls -lh dist
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mShot-${{ steps.version.outputs.version }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          append_body: true
+          body: |
+            ## 下载
+
+            **墨截（mShot）** —— 原生 macOS 截图工具
+
+            - `mShot-${{ steps.version.outputs.version }}-universal.dmg`（推荐，支持 Apple Silicon 与 Intel）
+            - `mShot-${{ steps.version.outputs.version }}-universal.zip`
+            - `SHA256SUMS.txt`
+
+            ## 安装说明
+
+            该构建使用 ad-hoc 签名，未经 Apple 公证。首次打开如提示"已损坏"或"无法验证开发者"，请执行：
+
+            ```bash
+            xattr -cr /Applications/Screenshot.app
+            ```
+
+            或右键点击 App 选择"打开"。
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            dist/*.zip
+            dist/*.dmg
+            dist/SHA256SUMS.txt

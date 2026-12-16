@@ -77,13 +77,16 @@ struct SettingsPanelView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(systemName: "camera.fill")
-                .font(.system(size: 17, weight: .semibold))
+            Image("MenuBarIcon")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
                 .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.accentColor))
             VStack(alignment: .leading, spacing: 1) {
-                Text("截图工具")
+                Text("墨截")
                     .font(.system(size: 15, weight: .semibold))
                 Text("原生截图 · 标注 · 滚动长图 · 取色")
                     .font(.system(size: 11))
@@ -97,7 +100,7 @@ struct SettingsPanelView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .help("退出截图工具")
+            .help("退出墨截")
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
