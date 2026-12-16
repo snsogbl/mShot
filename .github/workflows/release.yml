@@ -12,7 +12,9 @@ permissions:
 jobs:
   build:
     name: Build & Package macOS App
-    runs-on: macos-15
+    # 使用 Intel 标准托管 runner，避开 macOS arm64 托管 runner 的排队限流；
+    # Xcode 可在 x64 上交叉编译 arm64 + x86_64 通用二进制。
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout
