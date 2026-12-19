@@ -270,14 +270,15 @@ struct RecordingCountdownView: View {
         VStack(spacing: 6) {
             Text(remaining > 0 ? "\(remaining)" : "开始")
                 .font(.system(size: 68, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary)
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.55), radius: 10, y: 2)
                 .contentTransition(.numericText())
             Text("即将开始录制 · \(AppSettings.shared.hotkey(for: .record).display) 取消")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(0.9))
+                .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
         }
         .padding(.horizontal, 34)
         .padding(.vertical, 18)
-        .background(GlassBarBackground(cornerRadius: 22))
     }
 }

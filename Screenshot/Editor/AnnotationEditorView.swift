@@ -50,8 +50,8 @@ struct AnnotationEditorView: View {
         VStack(spacing: 4) {
             pointerButton
             Divider().frame(width: 26).overlay(Color.white.opacity(0.15))
-            ForEach(AnnotationKind.allCases.filter { !$0.isAdvanced }) { kind in
-                toolButton(kind)
+            ForEach(AnnotationKind.toolbarItems) { item in
+                toolbarItemButton(item)
             }
             Divider().frame(width: 26).overlay(Color.white.opacity(0.15))
             ForEach(AnnotationKind.allCases.filter { $0.isAdvanced }) { kind in
@@ -77,6 +77,32 @@ struct AnnotationEditorView: View {
         .help("选择/移动/缩放（点击标注后拖动或拖动手柄；双击文字可编辑）")
     }
 
+    @ViewBuilder
+    private func toolbarItemButton(_ item: AnnotationToolItem) -> some View {
+        if item.isMerged {
+            mergedToolButton(item)
+        } else {
+            toolButton(item.kinds[0])
+        }
+    }
+
+    private func mergedToolButton(_ item: AnnotationToolItem) -> some View {
+        let activeKind = store.activeKind(in: item)
+        let active = activeKind != nil
+        let displayKind = activeKind ?? store.preferredKind(for: item)
+        return Button {
+            store.selectGroupedTool(item)
+        } label: {
+            Image(systemName: displayKind.symbolName)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 34, height: 30)
+                .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.85))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
+        }
+        .buttonStyle(.plain)
+        .help("\(item.kinds.map(\.title).joined(separator: " / "))：点击使用，激活后可在右侧面板切换")
+    }
+
     private func toolButton(_ kind: AnnotationKind) -> some View {
         let active = store.activeTool == .annotation(kind)
         return Button {
@@ -99,6 +125,12 @@ struct AnnotationEditorView: View {
     // MARK: - 右侧属性面板
 
     private var selected: Annotation? { store.selectedAnnotation }
+
+    private var contextKind: AnnotationKind? {
+        if let sel = selected { return sel.kind }
+        if case .annotation(let kind) = store.activeTool { return kind }
+        return nil
+    }
 
     private var showLineWidth: Bool {
         if let sel = selected { return sel.usesLineWidth }
@@ -142,8 +174,15 @@ struct AnnotationEditorView: View {
     private var inspector: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                Text(selected?.kind.title ?? "样式默认")
-                    .font(.system(size: 12, weight: .semibold))
+                if let kind = contextKind, let group = AnnotationKind.mergedGroup(containing: kind) {
+                    MergedToolSwitcher(variants: group.kinds, selected: kind) { newKind in
+                        store.selectToolVariant(newKind)
+                    }
+                    .help("切换\(group.kinds.map(\.title).joined(separator: " / "))")
+                } else {
+                    Text(selected?.kind.title ?? "样式默认")
+                        .font(.system(size: 12, weight: .semibold))
+                }
                 Spacer()
                 if selected != nil {
                     Text("已选中")

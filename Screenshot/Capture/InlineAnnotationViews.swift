@@ -29,26 +29,48 @@ struct GlassBarBackground: View {
             .fill(.regularMaterial)
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.10 : 0.26),
-                                Color.white.opacity(0.015)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .allowsHitTesting(false)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
                         colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10),
                         lineWidth: 0.8
                     )
             )
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.18), radius: 14, y: 5)
+    }
+}
+
+/// 合并工具形态切换器（画笔/直线、空心矩形/实心矩形）
+struct MergedToolSwitcher: View {
+    let variants: [AnnotationKind]
+    let selected: AnnotationKind
+    let onSelect: (AnnotationKind) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(variants, id: \.self) { kind in
+                let active = kind == selected
+                Button {
+                    onSelect(kind)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: kind.symbolName)
+                            .font(.system(size: 11, weight: .medium))
+                        Text(kind.switcherTitle)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(active ? Color.accentColor.opacity(0.14) : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .inlineHelp(kind.title)
+            }
+        }
     }
 }
 
@@ -69,8 +91,8 @@ struct InlineToolbarView: View {
         HStack(spacing: 1) {
             pointerButton
             separator
-            ForEach(AnnotationKind.allCases.filter { !$0.isAdvanced }) { kind in
-                toolButton(kind)
+            ForEach(AnnotationKind.toolbarItems) { item in
+                toolbarItemButton(item)
             }
             separator
             ForEach(AnnotationKind.allCases.filter { $0.isAdvanced }) { kind in
@@ -199,6 +221,30 @@ struct InlineToolbarView: View {
         .inlineHelp("选择 / 移动 / 缩放（双击文字可编辑）")
     }
 
+    @ViewBuilder
+    private func toolbarItemButton(_ item: AnnotationToolItem) -> some View {
+        if item.isMerged {
+            mergedToolButton(item)
+        } else {
+            toolButton(item.kinds[0])
+        }
+    }
+
+    private func mergedToolButton(_ item: AnnotationToolItem) -> some View {
+        let activeKind = store.activeKind(in: item)
+        let active = activeKind != nil
+        let displayKind = activeKind ?? store.preferredKind(for: item)
+        return Button {
+            store.selectGroupedTool(item)
+        } label: {
+            baseIcon(displayKind.symbolName, size: 13.5)
+                .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.82))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
+        }
+        .buttonStyle(.plain)
+        .inlineHelp("\(item.kinds.map(\.title).joined(separator: " / "))：点击使用，激活后可在下方样式栏切换")
+    }
+
     private func toolButton(_ kind: AnnotationKind) -> some View {
         let isWatermark = kind == .textWatermark || kind == .imageWatermark
         let active = store.activeTool == .annotation(kind) || (isWatermark && store.selectedAnnotation?.kind == kind)
@@ -251,11 +297,17 @@ struct InlineControlBarView: View {
     var body: some View {
         if let kind = contextKind {
             HStack(spacing: 8) {
-                Label(kind.title, systemImage: kind.symbolName)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
+                if let group = AnnotationKind.mergedGroup(containing: kind) {
+                    MergedToolSwitcher(variants: group.kinds, selected: kind) { newKind in
+                        store.selectToolVariant(newKind)
+                    }
+                } else {
+                    Label(kind.title, systemImage: kind.symbolName)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
 
                 Divider().frame(height: 18).overlay(Color.primary.opacity(0.14))
 
@@ -314,6 +366,9 @@ struct InlineControlBarView: View {
                     .buttonStyle(.plain)
                     .inlineHelp(color.hexString)
                 }
+                Divider()
+                    .frame(height: 18)
+                    .overlay(Color.primary.opacity(0.14))
                 ColorPicker("", selection: colorBinding, supportsOpacity: false)
                     .labelsHidden()
                     .frame(width: 32)

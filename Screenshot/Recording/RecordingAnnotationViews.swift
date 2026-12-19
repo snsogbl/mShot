@@ -74,8 +74,8 @@ struct RecordingTopBarView: View {
                 // 实时标注：操作（穿透）/ 选择 / 绘制工具
                 operateButton
                 selectionButton
-                ForEach(RecordingAnnotationSession.supportedKinds) { kind in
-                    annotationToolButton(kind)
+                ForEach(RecordingAnnotationSession.toolbarItems) { item in
+                    toolbarItemButton(item)
                 }
 
                 Divider().frame(height: 18)
@@ -134,6 +134,28 @@ struct RecordingTopBarView: View {
         .inlineHelp("选择：点击已有标注选中，可拖动移动；选中后样式条可改样式或删除")
     }
 
+    @ViewBuilder
+    private func toolbarItemButton(_ item: AnnotationToolItem) -> some View {
+        if item.isMerged {
+            mergedToolButton(item)
+        } else {
+            annotationToolButton(item.kinds[0])
+        }
+    }
+
+    private func mergedToolButton(_ item: AnnotationToolItem) -> some View {
+        let activeKind = annotation.activeKind(in: item)
+        let active = activeKind != nil
+        let displayKind = activeKind ?? annotation.preferredKind(for: item)
+        return Button {
+            annotation.selectGroupedTool(item)
+        } label: {
+            annotationIcon(displayKind.symbolName, active: active)
+        }
+        .buttonStyle(.plain)
+        .inlineHelp("\(item.kinds.map(\.title).joined(separator: " / "))：点击使用，激活后可在样式条切换（绘制后点「操作」恢复鼠标穿透）")
+    }
+
     private func annotationToolButton(_ kind: AnnotationKind) -> some View {
         let active = !annotation.isPassThroughMode && annotation.activeTool == .annotation(kind)
         return Button {
@@ -175,11 +197,17 @@ private struct RecordingAnnotationStyleBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Label(kind.title, systemImage: kind.symbolName)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
+            if let group = AnnotationKind.mergedGroup(containing: kind) {
+                MergedToolSwitcher(variants: group.kinds, selected: kind) { newKind in
+                    annotation.selectToolVariant(newKind)
+                }
+            } else {
+                Label(kind.title, systemImage: kind.symbolName)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
 
             Divider().frame(height: 18).overlay(Color.primary.opacity(0.14))
 
@@ -203,6 +231,9 @@ private struct RecordingAnnotationStyleBar: View {
                         .buttonStyle(.plain)
                         .inlineHelp(color.hexString)
                     }
+                    Divider()
+                        .frame(height: 18)
+                        .overlay(Color.primary.opacity(0.14))
                     ColorPicker("", selection: colorBinding, supportsOpacity: false)
                         .labelsHidden()
                         .frame(width: 30)

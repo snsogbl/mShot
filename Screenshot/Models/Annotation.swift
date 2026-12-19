@@ -132,6 +132,44 @@ enum AnnotationKind: String, CaseIterable, Identifiable, Hashable, Codable {
     }
 }
 
+/// 工具栏中的一个槽位：单工具或合并的多形态工具（如 画笔/直线、空心矩形/实心矩形）
+struct AnnotationToolItem: Identifiable, Hashable {
+    let kinds: [AnnotationKind]
+    var defaultKind: AnnotationKind { kinds[0] }
+    var id: String { kinds.map(\.rawValue).joined(separator: "+") }
+    var isMerged: Bool { kinds.count > 1 }
+}
+
+extension AnnotationKind {
+    /// 标注工具栏基础工具（合并后顺序）
+    static let toolbarItems: [AnnotationToolItem] = [
+        AnnotationToolItem(kinds: [.arrow]),
+        AnnotationToolItem(kinds: [.pen, .line]),
+        AnnotationToolItem(kinds: [.rectangle, .filledRectangle]),
+        AnnotationToolItem(kinds: [.ellipse]),
+        AnnotationToolItem(kinds: [.number]),
+        AnnotationToolItem(kinds: [.text])
+    ]
+
+    /// 所有合并工具组
+    static let mergedToolItems: [AnnotationToolItem] = toolbarItems.filter { $0.isMerged }
+
+    static func mergedGroup(containing kind: AnnotationKind) -> AnnotationToolItem? {
+        mergedToolItems.first { $0.kinds.contains(kind) }
+    }
+
+    /// 合并工具切换器里的短标签
+    var switcherTitle: String {
+        switch self {
+        case .pen: return "画笔"
+        case .line: return "直线"
+        case .rectangle: return "空心"
+        case .filledRectangle: return "实心"
+        default: return title
+        }
+    }
+}
+
 /// 编辑器当前工具：指针（选择/移动/缩放）或某种标注
 enum EditorTool: Hashable {
     case pointer

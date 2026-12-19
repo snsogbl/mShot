@@ -19,7 +19,14 @@ final class RecordingAnnotationSession: ObservableObject {
         .arrow, .line, .pen, .rectangle, .filledRectangle, .ellipse, .number, .text, .spotlight
     ]
 
+    /// 录制标注工具栏槽位（画笔/直线、空心矩形/实心矩形合并）
+    static let toolbarItems: [AnnotationToolItem] = AnnotationKind.toolbarItems + [
+        AnnotationToolItem(kinds: [.spotlight])
+    ]
+
     @Published var activeTool: EditorTool = .pointer
+    /// 合并工具组上次选择的形态，默认画笔 / 空心矩形；重置新录制时恢复默认
+    @Published private var toolVariantSelections: [String: AnnotationKind] = [:]
     /// true = 操作（鼠标穿透）；false = 选择/绘制模式（拦截画布鼠标）
     @Published var isPassThroughMode: Bool = true
     @Published var selectedAnnotationID: UUID?
@@ -82,6 +89,7 @@ final class RecordingAnnotationSession: ObservableObject {
         isEditingText = false
         events = []
         nextNumberCounter = 1
+        toolVariantSelections = [:]
     }
 
     /// 操作模式：鼠标穿透，正常操作被录制的应用
@@ -111,6 +119,28 @@ final class RecordingAnnotationSession: ObservableObject {
         }
         draft = nil
         requestRedraw?()
+    }
+
+    func preferredKind(for item: AnnotationToolItem) -> AnnotationKind {
+        toolVariantSelections[item.defaultKind.rawValue] ?? item.defaultKind
+    }
+
+    func activeKind(in item: AnnotationToolItem) -> AnnotationKind? {
+        if !isPassThroughMode, case .annotation(let kind) = activeTool, item.kinds.contains(kind) {
+            return kind
+        }
+        return nil
+    }
+
+    func selectGroupedTool(_ item: AnnotationToolItem) {
+        selectToolVariant(preferredKind(for: item))
+    }
+
+    func selectToolVariant(_ kind: AnnotationKind) {
+        if let group = AnnotationKind.mergedGroup(containing: kind) {
+            toolVariantSelections[group.defaultKind.rawValue] = kind
+        }
+        selectTool(kind)
     }
 
     func returnToPointerTool() {

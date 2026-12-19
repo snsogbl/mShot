@@ -36,6 +36,8 @@ final class AnnotationStore: ObservableObject {
     @Published private(set) var annotations: [Annotation] = []
     @Published var selectedID: UUID?
     @Published var activeTool: EditorTool = .pointer
+    /// 合并工具组上次选择的形态（例如画笔/直线组记住直线），键为组默认工具的 rawValue
+    @Published private var toolVariantSelections: [String: AnnotationKind] = [:]
     @Published var currentColor: RGBAColor
     @Published var currentLineWidth: CGFloat
     @Published var currentFontSize: CGFloat = 18
@@ -246,6 +248,32 @@ final class AnnotationStore: ObservableObject {
         } else {
             selectedID = nil
         }
+    }
+
+    // MARK: - 合并工具（画笔/直线、空心矩形/实心矩形）
+
+    func preferredKind(for item: AnnotationToolItem) -> AnnotationKind {
+        toolVariantSelections[item.defaultKind.rawValue] ?? item.defaultKind
+    }
+
+    func activeKind(in item: AnnotationToolItem) -> AnnotationKind? {
+        if case .annotation(let kind) = activeTool, item.kinds.contains(kind) {
+            return kind
+        }
+        return nil
+    }
+
+    /// 点击工具栏合并按钮：使用该组当前记住的形态（默认画笔 / 空心矩形）
+    func selectGroupedTool(_ item: AnnotationToolItem) {
+        selectToolVariant(preferredKind(for: item))
+    }
+
+    /// 切换合并工具形态并激活该工具
+    func selectToolVariant(_ kind: AnnotationKind) {
+        if let group = AnnotationKind.mergedGroup(containing: kind) {
+            toolVariantSelections[group.defaultKind.rawValue] = kind
+        }
+        setTool(.annotation(kind))
     }
 
     func resetStyleFromSettings() {
