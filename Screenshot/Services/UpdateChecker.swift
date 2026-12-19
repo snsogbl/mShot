@@ -136,6 +136,27 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
+    /// 写入非敏感更新日志，便于排查网络/签名/安装问题（不记录凭据或用户内容）
+    private func log(_ message: String) {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let dir = base.appendingPathComponent("mShot", isDirectory: true)
+        let url = dir.appendingPathComponent("update.log")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let line = "\(formatter.string(from: Date())) \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if FileManager.default.fileExists(atPath: url.path),
+           let handle = try? FileHandle(forWritingTo: url) {
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
     // MARK: - 自动检查
 
     /// 启动后调度一次自动检查；距离上次检查不足 24 小时则跳过
@@ -232,6 +253,7 @@ final class UpdateChecker: ObservableObject {
             status = .failed("该版本没有 ZIP 自动更新包，无法自动安装。")
             return
         }
+        log("start update \(release.tagName) download=\(zipURL.absoluteString) current=\(Self.currentVersionDisplay)")
 
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory
@@ -243,16 +265,33 @@ final class UpdateChecker: ObservableObject {
             let zipFile = tempRoot.appendingPathComponent("update.zip")
             status = .downloading(version: release.version, tagName: release.tagName, progress: 0)
 
-            let downloader = UpdateFileDownloader()
-            try await downloader.download(from: zipURL, to: zipFile) { [weak self] progress in
-                Task { @MainActor [weak self] in
-                    guard let self,
-                          case .downloading(let v, let t, _) = self.status,
-                          v == release.version else { return }
-                    self.status = .downloading(version: v, tagName: t, progress: progress)
+            // GitHub Release 资源在部分网络下可能慢或中途超时：最多尝试 3 次
+            var downloadError: Error?
+            for attempt in 1...3 {
+                do {
+                    let downloader = UpdateFileDownloader()
+                    try await downloader.download(from: zipURL, to: zipFile) { [weak self] progress in
+                        Task { @MainActor [weak self] in
+                            guard let self,
+                                  case .downloading(let v, let t, _) = self.status,
+                                  v == release.version else { return }
+                            self.status = .downloading(version: v, tagName: t, progress: progress)
+                        }
+                    }
+                    downloadError = nil
+                    break
+                } catch {
+                    downloadError = error
+                    log("download attempt \(attempt)/3 failed: \(error.localizedDescription)")
+                    if attempt < 3 {
+                        status = .downloading(version: release.version, tagName: release.tagName, progress: nil)
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    }
                 }
             }
+            if let downloadError { throw downloadError }
 
+            log("download finished \(release.tagName)")
             status = .verifying(version: release.version, tagName: release.tagName)
             let extractDir = tempRoot.appendingPathComponent("extracted", isDirectory: true)
             try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
@@ -288,6 +327,7 @@ final class UpdateChecker: ObservableObject {
                 throw UpdateError.message("更新包不是由 bin yu (\(expectedTeamID)) 签名的应用，已取消安装。")
             }
 
+            log("signature verified: \(newBundleID) \(newVersion) team=\(expectedTeamID)")
             // 3) 校验当前 App 所在位置是否可写、是否可安全替换
             let destination = Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
             guard destination.pathExtension.lowercased() == "app" else {
@@ -323,6 +363,7 @@ final class UpdateChecker: ObservableObject {
                                         newApp: stagedApp,
                                         backup: backup,
                                         stagingDir: stagingDir)
+                log("updater helper launched; terminating old app pid=\(ProcessInfo.processInfo.processIdentifier)")
                 // 等待子进程启动后退出当前版本，由 helper 替换旧 App 并重新打开
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                     NSApp.terminate(nil)
@@ -333,6 +374,7 @@ final class UpdateChecker: ObservableObject {
             }
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            log("update failed \(release.tagName): \(message)")
             status = .failed(message)
             if !userInitiated {
                 ToastPresenter.shared.show("自动更新失败：\(message)", duration: 4.0)
@@ -569,13 +611,13 @@ private final class UpdateFileDownloader: NSObject, URLSessionDownloadDelegate, 
         self.onProgress = onProgress
 
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 600
+        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForResource = 900
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         self.session = session
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 60
+        request.timeoutInterval = 120
         request.setValue("mShot/\(UpdateChecker.currentVersion)", forHTTPHeaderField: "User-Agent")
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
