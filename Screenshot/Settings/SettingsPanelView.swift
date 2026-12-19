@@ -339,57 +339,32 @@ struct SettingsPanelView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("当前版本 \(UpdateChecker.currentVersionDisplay)")
                                 .font(.system(size: 12.5, weight: .medium))
-                            Text("从 GitHub Releases 检查最新版本")
+                            Text("从 GitHub Releases 检查，有新版本时自动下载安装并重启")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
                         Button {
                             Task { await updater.checkManually() }
                         } label: {
                             HStack(spacing: 4) {
-                                if updater.isChecking {
+                                if updater.isBusy {
                                     ProgressView()
                                         .controlSize(.small)
                                         .scaleEffect(0.7)
                                 }
-                                Text(updater.isChecking ? "检查中…" : "检查更新")
+                                Text(updater.isBusy ? "处理中…" : "检查更新")
                                     .font(.system(size: 12))
                             }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .disabled(updater.isChecking)
-                        .help("从 GitHub Releases 检查是否有新版本")
+                        .disabled(updater.isBusy)
+                        .help("从 GitHub Releases 检查并在有新版本时自动下载、验证、安装")
                     }
 
-                    if let update = updater.availableUpdate {
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Color.accentColor)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("发现新版本 \(update.tagName)")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                Text("当前 \(UpdateChecker.currentVersionDisplay)，可前往 GitHub 下载新版安装包。")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 8)
-                            Button {
-                                updater.openRelease(update)
-                            } label: {
-                                Label("前往下载", systemImage: "arrow.down.to.line")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                        }
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.accentColor.opacity(0.10)))
-                    }
+                    updateStatusView
 
                     Toggle(isOn: Binding(get: { settings.autoCheckUpdates }, set: { newValue in
                         settings.autoCheckUpdates = newValue
@@ -399,7 +374,7 @@ struct SettingsPanelView: View {
                     })) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("自动检查更新").font(.system(size: 12.5))
-                            Text("启动后最多每天检查一次 GitHub Releases；仅获取公开版本信息，不上传任何本地数据。")
+                            Text("启动后最多每天检查一次；发现新版本会自动下载、验证、安装并重启。仅请求 GitHub Releases 信息，不上传本地数据。")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -410,6 +385,93 @@ struct SettingsPanelView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var updateStatusView: some View {
+        switch updater.status {
+        case .idle:
+            EmptyView()
+        case .checking:
+            updateCheckNotice(icon: "arrow.triangle.2.circlepath",
+                              tint: .accentColor,
+                              text: "正在检查更新…")
+        case .upToDate(let latestTag):
+            updateCheckNotice(icon: "checkmark.circle.fill",
+                              tint: .green,
+                              text: "已是最新版本（当前 \(UpdateChecker.currentVersionDisplay)，GitHub 最新 \(latestTag)）")
+        case .available(let version, let tagName, let canAutoInstall):
+            updateCheckNotice(icon: "info.circle.fill",
+                              tint: .accentColor,
+                              text: canAutoInstall
+                                ? "发现新版本 \(tagName)（\(version)）"
+                                : "发现新版本 \(tagName)（\(version)）。开发版不自动替换，请安装正式版。")
+        case .downloading(let version, let tagName, let progress):
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.accentColor)
+                    Text("发现新版本 \(tagName)（\(version)），正在下载更新…")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    if let progress {
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let progress {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                } else {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                }
+                Text("下载完成后会自动验证签名、安装并重启应用，无需手动下载。")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor.opacity(0.10)))
+        case .verifying(_, let tagName):
+            updateCheckNotice(icon: "checkmark.shield",
+                              tint: .accentColor,
+                              text: "正在验证新版本 \(tagName) 的签名与完整性…")
+        case .waitingToInstall(_, let tagName):
+            updateCheckNotice(icon: "clock.arrow.circlepath",
+                              tint: .accentColor,
+                              text: "新版本 \(tagName) 已下载完成，将在当前操作结束后自动安装并重启…")
+        case .installing(_, let tagName):
+            updateCheckNotice(icon: "arrow.down.circle.fill",
+                              tint: .accentColor,
+                              text: "正在安装新版本 \(tagName) 并重启应用…")
+        case .failed(let message):
+            updateCheckNotice(icon: "exclamationmark.triangle.fill",
+                              tint: .orange,
+                              text: "自动更新失败：\(message)")
+        }
+    }
+
+    private func updateCheckNotice(icon: String, tint: Color, text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 12))
+                .foregroundStyle(tint)
+            Text(text)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint.opacity(0.10)))
     }
 
     // MARK: - 快捷键

@@ -38,6 +38,12 @@ final class AppCoordinator {
             self?.startRecordingSelection()
         }
 
+        UpdateChecker.shared.isBusyProvider = { [weak self] in
+            guard let self else { return true }
+            if self.selectionController.isActive || self.isCapturingSelection { return true }
+            if RecordingController.shared.state != .idle { return true }
+            return false
+        }
         UpdateChecker.shared.scheduleAutomaticCheckIfNeeded()
     }
 
