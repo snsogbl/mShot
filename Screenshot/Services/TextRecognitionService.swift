@@ -34,6 +34,181 @@ final class ContentsRectOverlayDelegate: NSObject, ImageAnalysisOverlayViewDeleg
     }
 }
 
+// MARK: - 统一 OCR 调度（文字识别 / 自动打码共用同一条 Vision 串行管线）
+
+enum OCRTaskPriority {
+    case background
+    case interactive
+}
+
+/// 异步互斥闸门：保证同一时刻只有一个 Vision OCR 相关任务运行；
+/// 交互式（用户点「提取文字」）优先于后台（自动打码）。
+final class OCRGate: @unchecked Sendable {
+    static let shared = OCRGate()
+
+    private struct Waiter {
+        let priority: OCRTaskPriority
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private let lock = NSLock()
+    private var busy = false
+    private var waiters: [Waiter] = []
+
+    private init() {}
+
+    func acquire(priority: OCRTaskPriority) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if !busy {
+                busy = true
+                lock.unlock()
+                continuation.resume()
+            } else {
+                waiters.append(Waiter(priority: priority, continuation: continuation))
+                lock.unlock()
+            }
+        }
+    }
+
+    func release() {
+        lock.lock()
+        if waiters.isEmpty {
+            busy = false
+            lock.unlock()
+            return
+        }
+        // 优先唤醒交互式任务（同优先级保持先来先服务）；busy 保持为 true 直接移交给下一个
+        var bestIndex = 0
+        for i in 1..<waiters.count {
+            let a = waiters[i].priority
+            let b = waiters[bestIndex].priority
+            if a == .interactive && b == .background { bestIndex = i }
+        }
+        let next = waiters.remove(at: bestIndex)
+        lock.unlock()
+        next.continuation.resume()
+    }
+}
+
+/// Vision OCR 识别出的一行文字（保留 VNRecognizedText 以支持按子范围求精确矩形）
+struct OCRRecognizedLine {
+    let candidate: VNRecognizedText
+    let box: CGRect
+    let text: String
+}
+
+/// 统一 OCR 引擎：文字识别与自动打码共用同一套配置、串行闸门与最近一次结果缓存。
+/// - 同一张图刚自动打码完再点「提取文字」直接命中缓存，不会重复跑 Vision
+/// - 所有请求串行执行，避免与 VisionKit ImageAnalyzer / 文字识别并发争抢同一 Vision 状态
+enum OCRTextEngine {
+    private static let cacheLock = NSLock()
+    private static var cachedImage: CGImage?
+    private static var cachedLines: [OCRRecognizedLine]?
+
+    private static func cachedResult(for image: CGImage) -> [OCRRecognizedLine]? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if let cachedImage, cachedImage === image, let cachedLines {
+            return cachedLines
+        }
+        return nil
+    }
+
+    private static func store(_ lines: [OCRRecognizedLine], for image: CGImage) {
+        cacheLock.lock()
+        cachedImage = image
+        cachedLines = lines
+        cacheLock.unlock()
+    }
+
+    static func recognizeLines(in image: CGImage,
+                               priority: OCRTaskPriority,
+                               isCancelled: (@Sendable () -> Bool)? = nil) async throws -> [OCRRecognizedLine] {
+        if isCancelled?() == true { return [] }
+        if let cached = cachedResult(for: image) { return cached }
+
+        let task = Task.detached(priority: priority == .interactive ? .userInitiated : .utility) { () -> Result<[OCRRecognizedLine], Error> in
+            await OCRGate.shared.acquire(priority: priority)
+            defer { OCRGate.shared.release() }
+
+            if isCancelled?() == true { return .success([]) }
+            if let cached = cachedResult(for: image) { return .success(cached) }
+
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+            // 不启用 automaticallyDetectsLanguage：避免与 VisionKit 实时文字识别使用不同模型变体、
+            // 在 ANE 上反复编译/切换模型导致识别长时间卡住
+            let handler = VNImageRequestHandler(cgImage: image, options: [:])
+            do {
+                try handler.perform([request])
+                let lines: [OCRRecognizedLine] = (request.results ?? []).compactMap { obs in
+                    guard let candidate = obs.topCandidates(1).first else { return nil }
+                    let text = candidate.string
+                    guard !text.isEmpty else { return nil }
+                    return OCRRecognizedLine(candidate: candidate, box: obs.boundingBox, text: text)
+                }
+                store(lines, for: image)
+                return .success(lines)
+            } catch {
+                return .failure(error)
+            }
+        }
+        switch await task.value {
+        case .success(let lines): return lines
+        case .failure(let error): throw error
+        }
+    }
+}
+
+enum OCRTimeoutError: LocalizedError, Equatable {
+    case timedOut
+
+    var errorDescription: String? {
+        switch self {
+        case .timedOut: return "文字识别超时，请重试"
+        }
+    }
+}
+
+private final class OCRTimeoutGate<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+
+    init(_ continuation: CheckedContinuation<T, Error>) {
+        self.continuation = continuation
+    }
+
+    func finish(_ result: Result<T, Error>) {
+        lock.lock()
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume(with: result)
+    }
+}
+
+/// 给 OCR 调用加超时保护，避免底层识别请求异常时界面一直停留在“识别中”
+func withOCRTimeout<T>(_ seconds: TimeInterval,
+                       _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+        let gate = OCRTimeoutGate<T>(continuation)
+        Task {
+            do {
+                let value = try await operation()
+                gate.finish(.success(value))
+            } catch {
+                gate.finish(.failure(error))
+            }
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds) {
+            gate.finish(.failure(OCRTimeoutError.timedOut))
+        }
+    }
+}
+
 @MainActor
 final class TextRecognitionService {
     static let shared = TextRecognitionService()
@@ -42,40 +217,24 @@ final class TextRecognitionService {
 
     /// 识别 CGImage 中的文字（async，后台线程执行 Vision 请求）
     func recognizeText(in image: CGImage) async throws -> String {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.usesLanguageCorrection = true
-                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
-                if #available(macOS 13.0, *) {
-                    request.automaticallyDetectsLanguage = true
-                }
-                let handler = VNImageRequestHandler(cgImage: image, options: [:])
-                do {
-                    try handler.perform([request])
-                    let observations = request.results ?? []
-                    var lines: [(box: CGRect, text: String)] = []
-                    lines.reserveCapacity(observations.count)
-                    for obs in observations {
-                        guard let top = obs.topCandidates(1).first else { continue }
-                        let trimmed = top.string.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { continue }
-                        lines.append((obs.boundingBox, trimmed))
-                    }
-                    // Vision 归一化坐标原点在左下角：midY 越大越靠上
-                    lines.sort { a, b in
-                        if abs(a.box.midY - b.box.midY) > 0.012 {
-                            return a.box.midY > b.box.midY
-                        }
-                        return a.box.minX < b.box.minX
-                    }
-                    continuation.resume(returning: lines.map { $0.text }.joined(separator: "\n"))
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
+        let lines = try await withOCRTimeout(12.0) {
+            try await OCRTextEngine.recognizeLines(in: image, priority: .interactive)
         }
+        var items: [(box: CGRect, text: String)] = []
+        items.reserveCapacity(lines.count)
+        for line in lines {
+            let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            items.append((line.box, trimmed))
+        }
+        // Vision 归一化坐标原点在左下角：midY 越大越靠上
+        items.sort { a, b in
+            if abs(a.box.midY - b.box.midY) > 0.012 {
+                return a.box.midY > b.box.midY
+            }
+            return a.box.minX < b.box.minX
+        }
+        return items.map { $0.text }.joined(separator: "\n")
     }
 }
 

@@ -12,15 +12,15 @@ import CoreText
 import Foundation
 
 /// 标注类型
-enum AnnotationKind: String, CaseIterable, Identifiable, Hashable {
+enum AnnotationKind: String, CaseIterable, Identifiable, Hashable, Codable {
     case arrow
+    case line
+    case pen
     case rectangle
     case filledRectangle
     case ellipse
-    case line
     case number
     case text
-    case pen
     case magnifier
     case spotlight
     case textWatermark
@@ -139,7 +139,7 @@ enum EditorTool: Hashable {
 }
 
 /// 单个标注项
-struct Annotation: Identifiable, Equatable {
+struct Annotation: Identifiable, Equatable, Codable {
     var id = UUID()
     var kind: AnnotationKind
     /// 主矩形（图像像素坐标，左上原点）——矩形/椭圆/文字/水印/放大镜/聚光灯/马赛克/序号

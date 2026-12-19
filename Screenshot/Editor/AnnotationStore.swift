@@ -49,11 +49,19 @@ final class AnnotationStore: ObservableObject {
     @Published private(set) var canRedo: Bool = false
     /// 请求画布重新适配窗口（工具栏"适应窗口"按钮）
     @Published var fitRequestToken = UUID()
+    /// 自动打码识别中
+    @Published private(set) var isAutoRedacting: Bool = false
+    /// 当前仍处于"自动打码"状态（可整体取消）的标注数量
+    @Published private(set) var autoRedactedCount: Int = 0
 
     private var undoStack: [[Annotation]] = []
     private var redoStack: [[Annotation]] = []
     private var pendingUndo: [Annotation]?
     private let maxUndoCount = 60
+    private var autoRedactIDs: Set<UUID> = []
+    private var autoRedactTask: Task<Void, Never>?
+    private var autoRedactCancellation: AutoRedactCancellationToken?
+    private var autoRedactGeneration = UUID()
 
     init(baseImage: CGImage, imageScale: CGFloat, settings: AppSettings) {
         self.baseImage = baseImage
@@ -86,6 +94,7 @@ final class AnnotationStore: ObservableObject {
 
     /// 重新调整选区后更新底图，并按 transform 把已有标注映射到新的图像坐标
     func replaceBaseImage(_ image: CGImage, imageScale: CGFloat, transform: (inout Annotation) -> Void) {
+        cancelAutoRedactDetection()
         baseImage = image
         self.imageScale = max(0.5, imageScale)
         pixelWidth = image.width
@@ -101,6 +110,7 @@ final class AnnotationStore: ObservableObject {
         annotations = copy
         selectedID = nil
         editingTextID = nil
+        refreshAutoRedactedCount()
         objectWillChange.send()
     }
 
@@ -122,11 +132,29 @@ final class AnnotationStore: ObservableObject {
         guard let before = pendingUndo else { return }
         pendingUndo = nil
         if before != annotations {
+            // 用户手动拖动/缩放过自动打码马赛克后，转为手动标注，取消自动打码时不再删除它
+            convertEditedAutoAnnotations(before: before)
             undoStack.append(before)
             if undoStack.count > maxUndoCount { undoStack.removeFirst(undoStack.count - maxUndoCount) }
             redoStack.removeAll()
             updateUndoFlags()
+            refreshAutoRedactedCount()
         }
+    }
+
+    private func convertEditedAutoAnnotations(before: [Annotation]) {
+        guard !autoRedactIDs.isEmpty else { return }
+        let oldByID = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
+        for ann in annotations where autoRedactIDs.contains(ann.id) {
+            if let old = oldByID[ann.id], old != ann {
+                autoRedactIDs.remove(ann.id)
+            }
+        }
+    }
+
+    private func refreshAutoRedactedCount() {
+        let count = annotations.reduce(0) { $0 + (autoRedactIDs.contains($1.id) ? 1 : 0) }
+        if autoRedactedCount != count { autoRedactedCount = count }
     }
 
     /// 离散操作：自动记录撤销快照后修改
@@ -146,6 +174,7 @@ final class AnnotationStore: ObservableObject {
         if let editID = editingTextID, !newValue.contains(where: { $0.id == editID }) {
             editingTextID = nil
         }
+        refreshAutoRedactedCount()
     }
 
     private func updateWithUndo(_ body: (inout [Annotation]) -> Void) {
@@ -607,6 +636,7 @@ final class AnnotationStore: ObservableObject {
         currentBlockSize = clamped
         guard let id = selectedID, let idx = index(of: id), annotations[idx].kind == .mosaic else { return }
         guard annotations[idx].blockSize != clamped else { return }
+        if autoRedactIDs.remove(id) != nil { refreshAutoRedactedCount() }
         updateWithUndo { arr in arr[idx].blockSize = clamped }
     }
 
@@ -627,6 +657,7 @@ final class AnnotationStore: ObservableObject {
         currentMosaicBrush = clamped
         guard let id = selectedID, let idx = index(of: id), annotations[idx].kind == .mosaic else { return }
         guard annotations[idx].lineWidth != clamped else { return }
+        if autoRedactIDs.remove(id) != nil { refreshAutoRedactedCount() }
         let initial = annotations[idx]
         updateWithUndo { arr in
             var ann = initial
@@ -706,6 +737,115 @@ final class AnnotationStore: ObservableObject {
         if activeTool != .pointer, selectedID != nil {
             selectedID = nil
         }
+    }
+
+    // MARK: - 自动打码
+
+    /// 标注栏魔法棒按钮：已自动打码时点击取消，否则立即识别并打码（可反复切换）
+    func toggleAutoRedact() {
+        guard !isAutoRedacting else { return }
+        if autoRedactedCount > 0 {
+            cancelAutoRedact()
+        } else {
+            startAutoRedact(showEmptyToast: true, showResultToast: true)
+        }
+    }
+
+    /// 开始本地自动识别敏感信息并生成马赛克（不阻塞用户操作）。
+    /// - Parameter delay: 自动触发时可延迟片刻启动，给用户优先使用文字识别等交互操作的机会
+    func startAutoRedact(showEmptyToast: Bool = false, showResultToast: Bool = true, delay: TimeInterval = 0) {
+        guard !isAutoRedacting else { return }
+        let generation = UUID()
+        autoRedactGeneration = generation
+        isAutoRedacting = true
+
+        let image = baseImage
+        let scale = imageScale
+        let keywords = settings.autoRedactKeywordList
+        let cancellation = AutoRedactCancellationToken()
+        autoRedactCancellation = cancellation
+        autoRedactTask = Task { [weak self] in
+            if delay > 0 {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+            }
+            let result = await AutoRedactService.detectSensitiveRegions(
+                in: image,
+                imageScale: scale,
+                customKeywords: keywords,
+                cancellation: cancellation
+            )
+            guard let self, self.autoRedactGeneration == generation else { return }
+            // 先确保结束“识别中”状态，任何异常分支都不会让按钮一直转圈
+            self.isAutoRedacting = false
+            self.autoRedactTask = nil
+            guard !Task.isCancelled else { return }
+            guard let matches = result else {
+                if showResultToast {
+                    ToastPresenter.shared.show("自动打码识别失败或超时，请重试", duration: 2.4)
+                }
+                return
+            }
+            self.applyAutoRedactMatches(matches, showEmptyToast: showEmptyToast, showResultToast: showResultToast)
+        }
+    }
+
+    /// 取消仍在进行的识别任务（仅作废结果，不中断底层 Vision 请求，避免破坏系统 TextRecognition 状态）
+    func cancelAutoRedactDetection() {
+        guard isAutoRedacting else { return }
+        autoRedactGeneration = UUID()
+        autoRedactCancellation?.cancel()
+        autoRedactCancellation = nil
+        autoRedactTask?.cancel()
+        autoRedactTask = nil
+        isAutoRedacting = false
+    }
+
+    private func applyAutoRedactMatches(_ matches: [AutoRedactMatch],
+                                        showEmptyToast: Bool,
+                                        showResultToast: Bool) {
+        let existingRects = annotations.filter { $0.kind == .mosaic }.map { $0.rect }
+        let mosaics = AutoRedactService.makeMosaicAnnotations(
+            matches: matches,
+            existingMosaicRects: existingRects,
+            blockSize: currentBlockSize,
+            brushWidth: currentMosaicBrush
+        )
+        guard !mosaics.isEmpty else {
+            guard showResultToast else { return }
+            if matches.isEmpty {
+                if showEmptyToast {
+                    ToastPresenter.shared.show("未检测到敏感信息", duration: 1.8)
+                }
+            } else {
+                ToastPresenter.shared.show("检测到的敏感区域已全部打码", duration: 1.8)
+            }
+            return
+        }
+        autoRedactIDs.formUnion(mosaics.map { $0.id })
+        prepareChange()
+        var copy = annotations
+        copy.append(contentsOf: mosaics)
+        replaceAnnotations(copy)
+        if showResultToast {
+            ToastPresenter.shared.show("已自动打码 \(mosaics.count) 处敏感信息", duration: 2.2)
+        }
+    }
+
+    /// 仅移除自动生成的马赛克，保留用户手动添加/修改的标注
+    private func cancelAutoRedact() {
+        let ids = autoRedactIDs
+        guard annotations.contains(where: { ids.contains($0.id) }) else { return }
+        updateWithUndo { arr in
+            arr.removeAll { ids.contains($0.id) }
+        }
+        autoRedactIDs.removeAll()
+        refreshAutoRedactedCount()
+        ToastPresenter.shared.show("已取消自动打码", duration: 1.8)
     }
 
     // MARK: - 导出

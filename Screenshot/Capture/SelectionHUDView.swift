@@ -9,6 +9,10 @@ import SwiftUI
 
 struct SelectionHUDView: View {
     @ObservedObject var session: SelectionSession
+    @ObservedObject private var recorder = RecordingController.shared
+    @ObservedObject private var permissions = PermissionManager.shared
+
+    private var isRecordMode: Bool { session.mode == .record }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -53,17 +57,48 @@ struct SelectionHUDView: View {
                     }
                 }
 
+                if isRecordMode {
+                    Divider().frame(height: 22)
+                    Image(systemName: audioSymbol)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Picker("", selection: Binding(get: { recorder.audioSource },
+                                                  set: { recorder.audioSource = $0 })) {
+                        ForEach(RecordingAudioSource.allCases) { source in
+                            Text(source.title).tag(source)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 140)
+                    .controlSize(.small)
+                    .help("录制音频来源（默认不录音频）")
+                }
+
                 Spacer(minLength: 6)
 
                 Button {
                     session.confirm()
                 } label: {
-                    Label("确认", systemImage: "checkmark")
+                    Label(isRecordMode ? "开始录制" : "确认",
+                          systemImage: isRecordMode ? "record.circle" : "checkmark")
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(isRecordMode ? Color.red : Color.accentColor)
                 .controlSize(.small)
-                .help("确认选区并进入选区内标注（Enter）")
+                .help(isRecordMode ? "确认选区并开始录制（Enter）" : "确认选区并进入选区内标注（Enter）")
+
+                if !isRecordMode {
+                    Button {
+                        session.confirmAsRecord()
+                    } label: {
+                        Label("录屏", systemImage: "record.circle")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("把当前选区作为录制区域")
+                }
 
                 Button {
                     session.cancel()
@@ -72,21 +107,51 @@ struct SelectionHUDView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("取消截图（Esc）")
+                .help(isRecordMode ? "取消录制选择（Esc）" : "取消截图（Esc）")
             }
 
-            Text("方向键移动 1px · Shift+方向键调整大小 · 按 C 拾取鼠标处颜色 · Enter 确认并开始标注 · Esc 取消")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            HStack(spacing: 8) {
+                Text(isRecordMode
+                     ? "拖选区边缘/手柄调整范围 · 拖内部移动选区 · 方向键微调（Shift 调大小）· Enter 开始录制 · Esc 取消"
+                     : "方向键移动 1px · Shift+方向键调整大小 · 按 C 拾取鼠标处颜色 · Enter 确认并开始标注 · 点「录屏」录制当前选区 · Esc 取消")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if isRecordMode && !permissions.accessibilityGranted {
+                    Spacer(minLength: 4)
+                    HStack(spacing: 3) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text("未授权辅助功能，键鼠效果不可用")
+                    }
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize()
+                    Button("去授权") {
+                        permissions.requestAccessibility(prompt: true)
+                    }
+                    .buttonStyle(.link)
+                    .font(.system(size: 10.5))
+                    .controlSize(.mini)
+                    .fixedSize()
+                }
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(width: 700, alignment: .leading)
+        .frame(width: 880, alignment: .leading)
         .background(GlassBarBackground(cornerRadius: 14))
         .onExitCommand { session.cancel() }
     }
+
+    private var audioSymbol: String {
+        switch recorder.audioSource {
+        case .none: return "speaker.slash"
+        case .microphone: return "mic"
+        case .systemAudio: return "speaker.wave.2"
+        }
+    }
+
 }
 
 /// 像素数值输入框：失焦提交，回车提交并触发外层 onSubmit（锁定选区）

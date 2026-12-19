@@ -40,10 +40,23 @@
 		AB0000000000000000000002 /* AppActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000001 /* AppActivation.swift */; };
 		AC0000000000000000000002 /* InlineAnnotationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000001 /* InlineAnnotationViews.swift */; };
 		AD0000000000000000000002 /* TextRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD0000000000000000000001 /* TextRecognitionService.swift */; };
+		AK0000000000000000000002 /* AutoRedactService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AK0000000000000000000001 /* AutoRedactService.swift */; };
 		AE0000000000000000000002 /* HorizontalImageStitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000001 /* HorizontalImageStitcher.swift */; };
 		AF0000000000000000000002 /* LongImageStitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF0000000000000000000001 /* LongImageStitcher.swift */; };
 		AG0000000000000000000002 /* PinWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AG0000000000000000000001 /* PinWindowController.swift */; };
 		AH0000000000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AH0000000000000000000001 /* Assets.xcassets */; };
+		AJ0000000000000000000002 /* RecordingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000001 /* RecordingModels.swift */; };
+		AJ0000000000000000000004 /* InputEventMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000003 /* InputEventMonitor.swift */; };
+		AJ0000000000000000000006 /* ScreenStreamRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000005 /* ScreenStreamRecorder.swift */; };
+		AJ0000000000000000000008 /* RecordingOverlayRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000007 /* RecordingOverlayRenderer.swift */; };
+		AJ000000000000000000000A /* RecordingExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000009 /* RecordingExporter.swift */; };
+		AJ000000000000000000000C /* RecordingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ000000000000000000000B /* RecordingController.swift */; };
+		AJ000000000000000000000E /* RecordingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ000000000000000000000D /* RecordingViews.swift */; };
+		AJ0000000000000000000010 /* RecordingEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ000000000000000000000F /* RecordingEditorView.swift */; };
+		AJ0000000000000000000012 /* RecordingEditorWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000011 /* RecordingEditorWindowController.swift */; };
+		AL0000000000000000000002 /* CrashLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = AL0000000000000000000001 /* CrashLogger.swift */; };
+		AM0000000000000000000002 /* RecordingAnnotationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AM0000000000000000000001 /* RecordingAnnotationSession.swift */; };
+		AO0000000000000000000002 /* RecordingAnnotationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AO0000000000000000000001 /* RecordingAnnotationViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -82,10 +95,23 @@
 		AB0000000000000000000001 /* AppActivation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActivation.swift; sourceTree = "<group>"; };
 		AC0000000000000000000001 /* InlineAnnotationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineAnnotationViews.swift; sourceTree = "<group>"; };
 		AD0000000000000000000001 /* TextRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextRecognitionService.swift; sourceTree = "<group>"; };
+		AK0000000000000000000001 /* AutoRedactService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoRedactService.swift; sourceTree = "<group>"; };
 		AE0000000000000000000001 /* HorizontalImageStitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HorizontalImageStitcher.swift; sourceTree = "<group>"; };
 		AF0000000000000000000001 /* LongImageStitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongImageStitcher.swift; sourceTree = "<group>"; };
 		AG0000000000000000000001 /* PinWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinWindowController.swift; sourceTree = "<group>"; };
 		AH0000000000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Screenshot/Assets.xcassets"; sourceTree = "<group>"; };
+		AJ0000000000000000000001 /* RecordingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingModels.swift; sourceTree = "<group>"; };
+		AJ0000000000000000000003 /* InputEventMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputEventMonitor.swift; sourceTree = "<group>"; };
+		AJ0000000000000000000005 /* ScreenStreamRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenStreamRecorder.swift; sourceTree = "<group>"; };
+		AJ0000000000000000000007 /* RecordingOverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingOverlayRenderer.swift; sourceTree = "<group>"; };
+		AJ0000000000000000000009 /* RecordingExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingExporter.swift; sourceTree = "<group>"; };
+		AJ000000000000000000000B /* RecordingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingController.swift; sourceTree = "<group>"; };
+		AJ000000000000000000000D /* RecordingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingViews.swift; sourceTree = "<group>"; };
+		AJ000000000000000000000F /* RecordingEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingEditorView.swift; sourceTree = "<group>"; };
+		AJ0000000000000000000011 /* RecordingEditorWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingEditorWindowController.swift; sourceTree = "<group>"; };
+		AL0000000000000000000001 /* CrashLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashLogger.swift; sourceTree = "<group>"; };
+		AM0000000000000000000001 /* RecordingAnnotationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAnnotationSession.swift; sourceTree = "<group>"; };
+		AO0000000000000000000001 /* RecordingAnnotationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAnnotationViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,12 +150,14 @@
 			isa = PBXGroup;
 			children = (
 				AD0000000000000000000001 /* TextRecognitionService.swift */,
+				AK0000000000000000000001 /* AutoRedactService.swift */,
 				AB0000000000000000000001 /* AppActivation.swift */,
 				AG0000000000000000000001 /* PinWindowController.swift */,
 				AA0000000000000000000016 /* HotkeyManager.swift */,
 				AA0000000000000000000018 /* ImageExporter.swift */,
 				AA0000000000000000000020 /* PermissionManager.swift */,
 				AA0000000000000000000022 /* ToastPresenter.swift */,
+				AL0000000000000000000001 /* CrashLogger.swift */,
 			);
 			path = "Screenshot/Services";
 			sourceTree = "<group>";
@@ -206,6 +234,7 @@
 				AA0000000000000000000065 /* Models */,
 				AA0000000000000000000066 /* Services */,
 				AA0000000000000000000067 /* Capture */,
+				AJ00000000000000000000FF /* Recording */,
 				AA0000000000000000000068 /* Scroll */,
 				AA0000000000000000000069 /* ColorPicker */,
 				AA0000000000000000000070 /* Editor */,
@@ -214,6 +243,24 @@
 				AA0000000000000000000062 /* Info.plist */,
 				AA0000000000000000000072 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		AJ00000000000000000000FF /* Recording */ = {
+			isa = PBXGroup;
+			children = (
+				AJ0000000000000000000001 /* RecordingModels.swift */,
+				AJ0000000000000000000003 /* InputEventMonitor.swift */,
+				AJ0000000000000000000005 /* ScreenStreamRecorder.swift */,
+				AJ0000000000000000000007 /* RecordingOverlayRenderer.swift */,
+				AJ0000000000000000000009 /* RecordingExporter.swift */,
+				AJ000000000000000000000B /* RecordingController.swift */,
+				AJ000000000000000000000D /* RecordingViews.swift */,
+				AJ000000000000000000000F /* RecordingEditorView.swift */,
+				AJ0000000000000000000011 /* RecordingEditorWindowController.swift */,
+				AO0000000000000000000001 /* RecordingAnnotationViews.swift */,
+				AM0000000000000000000001 /* RecordingAnnotationSession.swift */,
+			);
+			path = "Screenshot/Recording";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -290,6 +337,7 @@
 				AF0000000000000000000002 /* LongImageStitcher.swift in Sources */,
 				AG0000000000000000000002 /* PinWindowController.swift in Sources */,
 				AD0000000000000000000002 /* TextRecognitionService.swift in Sources */,
+				AK0000000000000000000002 /* AutoRedactService.swift in Sources */,
 				AC0000000000000000000002 /* InlineAnnotationViews.swift in Sources */,
 				AB0000000000000000000002 /* AppActivation.swift in Sources */,
 				AA0000000000000000000003 /* AppCoordinator.swift in Sources */,
@@ -322,6 +370,18 @@
 				AA0000000000000000000057 /* AnnotationStore.swift in Sources */,
 				AA0000000000000000000059 /* KeyRecorderView.swift in Sources */,
 				AA0000000000000000000061 /* SettingsPanelView.swift in Sources */,
+				AL0000000000000000000002 /* CrashLogger.swift in Sources */,
+				AJ0000000000000000000002 /* RecordingModels.swift in Sources */,
+				AJ0000000000000000000004 /* InputEventMonitor.swift in Sources */,
+				AJ0000000000000000000006 /* ScreenStreamRecorder.swift in Sources */,
+				AJ0000000000000000000008 /* RecordingOverlayRenderer.swift in Sources */,
+				AJ000000000000000000000A /* RecordingExporter.swift in Sources */,
+				AJ000000000000000000000C /* RecordingController.swift in Sources */,
+				AJ000000000000000000000E /* RecordingViews.swift in Sources */,
+				AJ0000000000000000000010 /* RecordingEditorView.swift in Sources */,
+				AJ0000000000000000000012 /* RecordingEditorWindowController.swift in Sources */,
+				AO0000000000000000000002 /* RecordingAnnotationViews.swift in Sources */,
+				AM0000000000000000000002 /* RecordingAnnotationSession.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

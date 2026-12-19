@@ -17,6 +17,7 @@ enum CaptureMode {
     case window
     case element
     case scroll
+    case record
 
     var hintText: String {
         switch self {
@@ -24,6 +25,7 @@ enum CaptureMode {
         case .scroll: return "拖拽框选滚动视口，松手即可开始；或点击高亮窗口/元素 · Esc 取消"
         case .window: return "移动鼠标高亮窗口，点击即截 · Esc 取消"
         case .element: return "移动鼠标高亮界面元素，点击即截 · Esc 取消"
+        case .record: return "拖拽框选录制区域，松手开始配置 · 按 F 全屏录制当前显示器（含菜单栏与 Dock）· Esc 取消"
         }
     }
 }
@@ -34,6 +36,20 @@ struct SelectionResult {
     let rect: NSRect
     let pixelScale: CGFloat
     let windowID: CGWindowID?
+    /// 截图选区冻结画面按所选区域裁切后的结果；录制/滚动长截图不使用
+    let frozenFrame: CaptureEngine.CapturedFrame?
+
+    init(mode: CaptureMode,
+         rect: NSRect,
+         pixelScale: CGFloat,
+         windowID: CGWindowID?,
+         frozenFrame: CaptureEngine.CapturedFrame? = nil) {
+        self.mode = mode
+        self.rect = rect
+        self.pixelScale = pixelScale
+        self.windowID = windowID
+        self.frozenFrame = frozenFrame
+    }
 }
 
 enum AspectPreset: String, CaseIterable, Identifiable {
@@ -41,6 +57,7 @@ enum AspectPreset: String, CaseIterable, Identifiable {
     case square
     case fourThree
     case sixteenNine
+    case fullScreen
     case custom
 
     var id: String { rawValue }
@@ -51,6 +68,7 @@ enum AspectPreset: String, CaseIterable, Identifiable {
         case .square: return "1:1"
         case .fourThree: return "4:3"
         case .sixteenNine: return "16:9"
+        case .fullScreen: return "全屏"
         case .custom: return "自定义"
         }
     }
@@ -61,6 +79,7 @@ enum AspectPreset: String, CaseIterable, Identifiable {
         case .square: return 1
         case .fourThree: return 4.0 / 3.0
         case .sixteenNine: return 16.0 / 9.0
+        case .fullScreen: return nil
         case .custom: return nil
         }
     }
@@ -83,7 +102,7 @@ enum SelectionPhase {
 
 @MainActor
 final class SelectionSession: ObservableObject {
-    let mode: CaptureMode
+    @Published var mode: CaptureMode
     weak var controller: SelectionOverlayController?
 
     // MARK: SwiftUI 观察状态（HUD）
@@ -120,10 +139,12 @@ final class SelectionSession: ObservableObject {
     var annotationBaseRect: NSRect?
     // MARK: 区域截图时的实时取色放大镜
     var colorBuffers: [CGDirectDisplayID: ScreenPixelBuffer] = [:]
+    /// 截图模式进入选区前冻结的整屏快照（按 displayID 索引）；录制选区保持空 = 实时画面
+    var frozenScreenImages: [CGDirectDisplayID: CGImage] = [:]
     var colorFormat: ColorFormat = .hex
     var colorUseGlobalCoords: Bool = true
 
-    /// 正在拖拽/捕获调整选区时，画布显示实时画面（透过挖空区域），不绘制冻结底图
+    /// 正在拖拽/捕获调整选区时，挖空区域只透出冻结遮罩底图，暂不绘制旧标注底图
     var isInlineSelectionAdjusting: Bool {
         if isRecapturingInline { return true }
         if case .none = inlineSelectionDrag { return false }
@@ -182,6 +203,12 @@ final class SelectionSession: ObservableObject {
     }
 
     func selectAspectPreset(_ preset: AspectPreset) {
+        if preset == .fullScreen {
+            guard let rect = selectionRect else { return }
+            guard let screen = ScreenGeometry.dominantScreen(for: rect) ?? NSScreen.main ?? NSScreen.screens.first else { return }
+            applyFullScreenSelection(screen)
+            return
+        }
         aspectPreset = preset
         applyAspectToSelection()
         notifyChange()
@@ -341,7 +368,8 @@ final class SelectionSession: ObservableObject {
                 let result = SelectionResult(mode: mode,
                                              rect: cand.rect,
                                              pixelScale: scale,
-                                             windowID: mode == .window ? cand.windowID : nil)
+                                             windowID: mode == .window ? cand.windowID : nil,
+                                             frozenFrame: frozenFrame(for: cand.rect))
                 if controller?.inlineAnnotationEnabled == true {
                     selectionRect = cand.rect
                     isAdjusting = false
@@ -359,6 +387,9 @@ final class SelectionSession: ObservableObject {
             if clickCount >= 2, rect.contains(p) {
                 confirm()
                 return
+            }
+            if aspectPreset == .fullScreen {
+                aspectPreset = .free
             }
             if let handle = hitHandle(at: p, rect: rect) {
                 dragOperation = .resize(handle)
@@ -461,6 +492,14 @@ final class SelectionSession: ObservableObject {
         dragOperation = .none
         isDragging = false
 
+        // 录制选区：复用截图选区逻辑，松手后停留在可调整状态（拖边缘/手柄缩放、拖内部移动、
+        // 方向键微调），点 HUD「开始录制」或按 Enter 才确认进入录制准备
+        if mode == .record {
+            isAdjusting = true
+            notifyChange()
+            return
+        }
+
         if wasAdjusting {
             // 可选「调整选区」模式下：保持 HUD，用户继续微调后按 Enter 确认
             isAdjusting = true
@@ -480,8 +519,9 @@ final class SelectionSession: ObservableObject {
         let result = SelectionResult(mode: mode,
                                      rect: rect,
                                      pixelScale: screen?.backingScaleFactor ?? pixelScale,
-                                     windowID: nil)
-        if mode != .scroll, controller?.inlineAnnotationEnabled == true {
+                                     windowID: nil,
+                                     frozenFrame: (mode == .record || mode == .scroll) ? nil : frozenFrame(for: rect))
+        if mode != .scroll, mode != .record, controller?.inlineAnnotationEnabled == true {
             phase = .preparingAnnotation
             isAdjusting = false
             notifyChange()
@@ -668,7 +708,7 @@ final class SelectionSession: ObservableObject {
                 candidate = win
                 if elementOn && !axTrusted { axUnavailable = true }
             }
-        case .region, .scroll:
+        case .region, .scroll, .record:
             if elementOn && !axTrusted { axUnavailable = true }
             if elementOn && axTrusted {
                 candidate = WindowDetector.shared.elementUnder(appKitPoint: p, window: win)
@@ -687,6 +727,45 @@ final class SelectionSession: ObservableObject {
 
     // MARK: - 键盘
 
+    /// 录制选区模式下按 F：直接把鼠标所在显示器整屏设为录制区域
+    func selectFullScreenUnderMouse() {
+        guard mode == .record, phase == .selecting, !isAdjusting else { return }
+        let mouse = NSEvent.mouseLocation
+        let screen = ScreenGeometry.screen(containing: mouse) ?? NSScreen.main ?? NSScreen.screens.first
+        applyFullScreenSelection(screen)
+    }
+
+    /// 录制选区 HUD 中点击「全屏」：把当前选区扩展到所在显示器的整屏
+    func expandSelectionToFullScreen() {
+        guard phase == .selecting, isAdjusting, selectionRect != nil else { return }
+        let screen: NSScreen?
+        if let rect = selectionRect {
+            screen = ScreenGeometry.dominantScreen(for: rect)
+        } else {
+            screen = ScreenGeometry.screen(containing: NSEvent.mouseLocation)
+        }
+        applyFullScreenSelection(screen ?? NSScreen.main ?? NSScreen.screens.first)
+    }
+
+    private func applyFullScreenSelection(_ screen: NSScreen?) {
+        guard let screen else { return }
+        selectionRect = screen.frame
+        pixelScale = screen.backingScaleFactor
+        aspectPreset = .fullScreen
+        hoverCandidate = nil
+        dragOperation = .none
+        isDragging = false
+        isAdjusting = true
+        notifyChange()
+    }
+
+    /// 当前选区是否已铺满所在显示器整屏
+    var isFullScreenSelection: Bool {
+        guard let rect = selectionRect,
+              let screen = ScreenGeometry.dominantScreen(for: rect) else { return false }
+        return abs(rect.width - screen.frame.width) < 1.2 && abs(rect.height - screen.frame.height) < 1.2
+    }
+
     func handleKeyDown(_ event: NSEvent) -> Bool {
         let keyCode = event.keyCode
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -703,6 +782,13 @@ final class SelectionSession: ObservableObject {
         // Esc：取消
         if keyCode == 53 {
             cancel()
+            return true
+        }
+
+        // F：录制模式下全屏录制鼠标所在显示器
+        if keyCode == 3, mode == .record, phase == .selecting, !isAdjusting, selectionRect == nil,
+           !flags.contains(.command), !flags.contains(.option), !flags.contains(.control) {
+            selectFullScreenUnderMouse()
             return true
         }
 
@@ -734,7 +820,7 @@ final class SelectionSession: ObservableObject {
             return false
         }
 
-        guard mode == .region || mode == .scroll else { return false }
+        guard mode == .region || mode == .scroll || mode == .record else { return false }
         guard isAdjusting, selectionRect != nil else { return false }
 
         var dx = 0
@@ -753,6 +839,7 @@ final class SelectionSession: ObservableObject {
 
     private func nudge(dx: Int, dy: Int, resize: Bool) {
         guard let rect = selectionRect else { return }
+        if aspectPreset == .fullScreen { aspectPreset = .free }
         let screen = ScreenGeometry.dominantScreen(for: rect) ?? ScreenGeometry.primaryScreen
         guard let screen else { return }
         let scale = screen.backingScaleFactor
@@ -790,6 +877,22 @@ final class SelectionSession: ObservableObject {
         selectionRect = r
         alignToPixels()
         notifyChange()
+    }
+
+    // MARK: - 冻结屏幕画面（截图选区）
+
+    var shouldShowFrozenBackground: Bool {
+        !frozenScreenImages.isEmpty && mode != .record && phase != .scrollCapturing
+    }
+
+    func frozenImage(for screen: NSScreen) -> CGImage? {
+        frozenScreenImages[ScreenGeometry.displayID(of: screen)]
+    }
+
+    /// 按冻结画面裁出指定全局区域（用于最终截图 / 标注底图 / 内联重新捕获）
+    func frozenFrame(for appKitRect: NSRect) -> CaptureEngine.CapturedFrame? {
+        guard !frozenScreenImages.isEmpty else { return nil }
+        return CaptureEngine.shared.cropFrozenRegion(appKitRect, from: frozenScreenImages)
     }
 
     // MARK: - 取色（区域截图时跟随鼠标的放大镜）
@@ -937,6 +1040,7 @@ final class SelectionSession: ObservableObject {
         // 选区边缘 / 手柄可以略微超出选区边界命中（优先于画布内容）
         if store.activeTool == .pointer, let selHandle = selectionHandleHit(at: globalPoint, rect: rect) {
             if store.selectedID != nil { store.select(nil) }
+            if aspectPreset == .fullScreen { aspectPreset = .free }
             inlineSelectionDrag = .resizing(initialRect: rect, handle: selHandle)
             notifyChange()
             return
@@ -989,6 +1093,7 @@ final class SelectionSession: ObservableObject {
             // 4) 空白处拖动：移动整个选区（单击不拖动则只是取消选中）
             store.select(nil)
             if selRectContains(globalPoint) {
+                if aspectPreset == .fullScreen { aspectPreset = .free }
                 inlineSelectionDrag = .moving(initialRect: rect, startMouse: globalPoint)
             }
             notifyChange()
@@ -1239,19 +1344,9 @@ final class SelectionSession: ObservableObject {
                 notifyChange()
                 return true
             }
-        case 53: // Esc
+        case 53: // Esc：正在编辑文字时先结束文字编辑，其余情况直接放弃本次截图并退出
             if store.editingTextID != nil {
                 store.finishTextEditing()
-                notifyChange()
-                return true
-            }
-            if store.activeTool != .pointer {
-                store.setTool(.pointer)
-                notifyChange()
-                return true
-            }
-            if store.selectedID != nil {
-                store.select(nil)
                 notifyChange()
                 return true
             }
@@ -1325,7 +1420,7 @@ final class SelectionSession: ObservableObject {
 
     func confirm() {
         guard phase == .selecting else { return }
-        guard mode == .region || mode == .scroll else { return }
+        guard mode == .region || mode == .scroll || mode == .record else { return }
         guard let rect = selectionRect, rect.width >= 2, rect.height >= 2 else {
             NSSound.beep()
             return
@@ -1336,8 +1431,9 @@ final class SelectionSession: ObservableObject {
         let result = SelectionResult(mode: mode,
                                      rect: finalRect,
                                      pixelScale: screen?.backingScaleFactor ?? pixelScale,
-                                     windowID: nil)
-        if mode != .scroll, controller?.inlineAnnotationEnabled == true {
+                                     windowID: nil,
+                                     frozenFrame: (mode == .record || mode == .scroll) ? nil : frozenFrame(for: finalRect))
+        if mode != .scroll, mode != .record, controller?.inlineAnnotationEnabled == true {
             phase = .preparingAnnotation
             isAdjusting = false
             isDragging = false
@@ -1347,6 +1443,36 @@ final class SelectionSession: ObservableObject {
         } else {
             controller?.finish(result)
         }
+    }
+
+    /// 在选区调整 HUD 中点击「录屏」：切换为录制选区模式（显示录制选项与「开始录制」按钮），保留当前选区
+    func confirmAsRecord() {
+        guard phase == .selecting, isAdjusting, let rect = selectionRect, rect.width >= 3, rect.height >= 3 else { return }
+        alignToPixels()
+        mode = .record
+        isAdjusting = true
+        notifyChange()
+    }
+
+    /// 从选区内标注模式切换到录制选区调整模式：保留当前选区，关闭标注状态，
+    /// 由遮罩继续提供拖边缘/手柄/内部移动与录制选项 HUD
+    func enterRecordAdjustMode() {
+        guard phase == .annotating else { return }
+        annotationStore = nil
+        annotationBaseRect = nil
+        inlineDraft = nil
+        inlineDragState = .none
+        inlineSelectionDrag = .none
+        isRecapturingInline = false
+        isTextExtractionActive = false
+        textExtractionLoading = false
+        inlineOnCopy = nil
+        inlineOnSave = nil
+        inlineOnPin = nil
+        mode = .record
+        phase = .selecting
+        isAdjusting = true
+        notifyChange()
     }
 
     func cancel() {

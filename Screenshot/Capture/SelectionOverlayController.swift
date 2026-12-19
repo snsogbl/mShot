@@ -39,6 +39,24 @@ final class SelectionHUDPanel: NSPanel {
     }
 }
 
+/// 冻结选区首帧抓取：带超时兜底，确保超时/失败时仍能立即打开实时选区遮罩
+private final class SelectionSnapshotWaitGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<[CGDirectDisplayID: CGImage], Never>?
+
+    init(_ continuation: CheckedContinuation<[CGDirectDisplayID: CGImage], Never>) {
+        self.continuation = continuation
+    }
+
+    func finish(_ snapshots: [CGDirectDisplayID: CGImage]) {
+        lock.lock()
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume(returning: snapshots)
+    }
+}
+
 @MainActor
 final class SelectionOverlayController {
     private(set) var isActive = false
@@ -60,6 +78,9 @@ final class SelectionOverlayController {
     private var ocrTranscript: String = ""
     private var ocrPanel: SelectionHUDPanel?
     private var ocrKeyMonitor: Any?
+    private var inlineEscMonitor: Any?
+    /// 异步抓取冻结快照期间用于作废旧启动任务（取消后不得再弹出遮罩）
+    private var presentationToken: UUID?
 
     private var overlayLevel: NSWindow.Level {
         NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)))
@@ -92,9 +113,62 @@ final class SelectionOverlayController {
         session.onChange = { [weak self] in
             self?.refresh()
         }
+        installInlineEscMonitor()
 
         // 清理旧窗口
         destroyWindows()
+
+        let token = UUID()
+        presentationToken = token
+        if mode != .record {
+            // 截图模式：先抓冻结快照，再显示遮罩并激活应用，确保截取瞬间的菜单/悬停提示仍留在画面里
+            Task { @MainActor [weak self, weak session] in
+                let snapshots = await self?.captureFrozenSnapshotsWithTimeout() ?? [:]
+                guard let self, self.isActive, self.presentationToken == token,
+                      let session, self.session === session else { return }
+                self.presentationToken = nil
+                self.presentOverlayWindows(session: session, frozenSnapshots: snapshots)
+            }
+        } else {
+            // 录制选区保持实时画面
+            presentationToken = nil
+            presentOverlayWindows(session: session, frozenSnapshots: [:])
+        }
+    }
+
+    /// 抓取所有显示器当前画面；超时/失败或缺少任意屏幕时返回空字典，回退实时选区
+    private func captureFrozenSnapshotsWithTimeout(_ timeout: Double = 0.65) async -> [CGDirectDisplayID: CGImage] {
+        await withCheckedContinuation { continuation in
+            let gate = SelectionSnapshotWaitGate(continuation)
+            Task { @MainActor in
+                let snapshots = (try? await CaptureEngine.shared.captureDisplaySnapshots()) ?? [:]
+                let expected = Set(NSScreen.screens.map { ScreenGeometry.displayID(of: $0) })
+                let complete = !expected.isEmpty && expected.isSubset(of: Set(snapshots.keys))
+                gate.finish(complete ? snapshots : [:])
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                gate.finish([:])
+            }
+        }
+    }
+
+    private static func buildColorBuffers(from snapshots: [CGDirectDisplayID: CGImage]) -> [CGDirectDisplayID: ScreenPixelBuffer] {
+        var buffers: [CGDirectDisplayID: ScreenPixelBuffer] = [:]
+        for screen in NSScreen.screens {
+            let id = ScreenGeometry.displayID(of: screen)
+            if let image = snapshots[id], let buffer = ScreenPixelBuffer(image: image, screenFrame: screen.frame) {
+                buffers[id] = buffer
+            }
+        }
+        return buffers
+    }
+
+    private func presentOverlayWindows(session: SelectionSession,
+                                       frozenSnapshots: [CGDirectDisplayID: CGImage]) {
+        guard isActive, self.session === session else { return }
+        if !frozenSnapshots.isEmpty {
+            session.frozenScreenImages = frozenSnapshots
+        }
 
         // 为每块屏幕创建遮罩窗口
         AppActivation.bringToFront()
@@ -147,20 +221,60 @@ final class SelectionOverlayController {
             self.session?.mouseMoved(at: NSEvent.mouseLocation)
         }
 
-        // 后台抓取各屏静态快照，供区域截图时的取色放大镜实时采样（排除本 App 遮罩窗口）
-        Task { @MainActor [weak self, weak session] in
-            guard let snapshots = try? await CaptureEngine.shared.captureDisplaySnapshots() else { return }
-            var buffers: [CGDirectDisplayID: ScreenPixelBuffer] = [:]
-            for screen in NSScreen.screens {
-                let id = ScreenGeometry.displayID(of: screen)
-                if let image = snapshots[id], let buffer = ScreenPixelBuffer(image: image, screenFrame: screen.frame) {
-                    buffers[id] = buffer
-                }
+        if frozenSnapshots.isEmpty {
+            // 录制选区或冻结失败回退：后台抓快照仅供取色放大镜采样（排除本 App 遮罩窗口）
+            Task { @MainActor [weak self, weak session] in
+                guard let snapshots = try? await CaptureEngine.shared.captureDisplaySnapshots() else { return }
+                guard let self, self.isActive, let session, self.session === session else { return }
+                session.colorBuffers = Self.buildColorBuffers(from: snapshots)
+                self.refresh()
             }
-            guard let self, self.isActive, let session, self.session === session else { return }
-            session.colorBuffers = buffers
-            self.refresh()
+        } else {
+            // 冻结快照同时复用为取色放大镜像素缓冲；让首帧先画出来再构建
+            let snapshots = frozenSnapshots
+            Task { @MainActor [weak self, weak session] in
+                await Task.yield()
+                let buffers = Self.buildColorBuffers(from: snapshots)
+                guard let self, self.isActive, let session, self.session === session else { return }
+                session.colorBuffers = buffers
+                self.refresh()
+            }
         }
+    }
+
+    // MARK: - 内联标注 Esc 监听
+
+    /// 内联标注时无论焦点在主工具栏、样式条还是遮罩视图上，Esc 都能可靠触发取消/退出
+    private func installInlineEscMonitor() {
+        removeInlineEscMonitor()
+        inlineEscMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.isActive, event.keyCode == 53,
+                  let session = self.session,
+                  session.phase == .annotating,
+                  !session.isTextExtractionActive,
+                  !session.textExtractionLoading else { return event }
+            // 正在文字输入框内编辑时，先让输入框自身处理 Esc（结束编辑）
+            if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView || responder is NSTextField {
+                return event
+            }
+            guard self.isOwnKeyWindow(NSApp.keyWindow) else { return event }
+            if session.handleInlineKeyDown(event) { return nil }
+            return event
+        }
+    }
+
+    private func removeInlineEscMonitor() {
+        if let monitor = inlineEscMonitor {
+            NSEvent.removeMonitor(monitor)
+            inlineEscMonitor = nil
+        }
+    }
+
+    private func isOwnKeyWindow(_ window: NSWindow?) -> Bool {
+        guard let window else { return false }
+        if windows.contains(where: { $0 === window }) { return true }
+        if window === toolbarPanel || window === controlPanel || window === hudPanel { return true }
+        return false
     }
 
     // MARK: - 会话回调
@@ -181,6 +295,7 @@ final class SelectionOverlayController {
 
     private func cleanup() {
         InlineTooltipPresenter.shared.hide()
+        removeInlineEscMonitor()
         isActive = false
         completion = nil
         cancelHandler = nil
@@ -188,6 +303,8 @@ final class SelectionOverlayController {
         inlineErrorHandler = nil
         scrollHandler = nil
         inlineAnnotationEnabled = false
+        presentationToken = nil
+        session?.annotationStore?.cancelAutoRedactDetection()
         storeSubscription?.cancel()
         storeSubscription = nil
         session?.onChange = nil
@@ -283,10 +400,14 @@ final class SelectionOverlayController {
         guard let rect = session.selectionRect else { return }
         let mode = result.mode
         let windowID = result.windowID
+        let frozenFrame = result.frozenFrame
         Task { @MainActor [weak self] in
             do {
                 let frame: CaptureEngine.CapturedFrame
-                if mode == .window, let windowID {
+                if let frozenFrame {
+                    // 截图选区已冻结：直接按冻结画面生成标注底图，避免确认后菜单/提示消失
+                    frame = frozenFrame
+                } else if mode == .window, let windowID {
                     do {
                         frame = try await CaptureEngine.shared.captureWindow(windowID: windowID)
                     } catch {
@@ -318,6 +439,10 @@ final class SelectionOverlayController {
             }
         }
         session.enterAnnotationMode(store: store)
+        // 设置开启时，进入选区内标注后自动执行一次本地打码（不阻塞用户操作）
+        if AppSettings.shared.autoRedactEnabled {
+            store.startAutoRedact(showEmptyToast: false, showResultToast: true, delay: 0.45)
+        }
     }
 
     /// 内联标注状态下拖动调整了选区：重新捕获新区域，并把已有标注按屏幕坐标映射到新底图
@@ -335,7 +460,12 @@ final class SelectionOverlayController {
 
         Task { @MainActor [weak self] in
             do {
-                let frame = try await CaptureEngine.shared.captureRegion(newRect, excludeOwnWindows: true)
+                let frame: CaptureEngine.CapturedFrame
+                if let frozen = session.frozenFrame(for: newRect) {
+                    frame = frozen
+                } else {
+                    frame = try await CaptureEngine.shared.captureRegion(newRect, excludeOwnWindows: true)
+                }
                 guard let self, self.isActive, let sess = self.session, let st = sess.annotationStore else { return }
                 let newW = CGFloat(frame.image.width)
                 let newH = CGFloat(frame.image.height)
@@ -440,6 +570,13 @@ final class SelectionOverlayController {
         panel.isReleasedWhenClosed = false
     }
 
+    /// 是否显示第二行样式/图层条：仅当选中了标注，或当前激活了某个标注工具时才显示
+    private func hasInlineStyleContext(store: AnnotationStore) -> Bool {
+        if store.selectedAnnotation != nil { return true }
+        if case .annotation = store.activeTool { return true }
+        return false
+    }
+
     private func updateInlinePanels() {
         guard let session, let store = session.annotationStore, !session.isTextExtractionActive else {
             hideInlinePanels()
@@ -448,87 +585,119 @@ final class SelectionOverlayController {
         if toolbarPanel == nil || controlPanel == nil {
             createInlinePanels(session: session, store: store)
         }
-        layoutInlinePanels(session: session)
+        let showStyle = hasInlineStyleContext(store: store)
+        if showStyle {
+            if let controlPanel, !controlPanel.isVisible { controlPanel.orderFrontRegardless() }
+        } else {
+            controlPanel?.orderOut(nil)
+        }
+        syncInlinePanelSizes(showStyle: showStyle)
+        layoutInlinePanels(session: session, showStyle: showStyle)
         if let toolbarPanel, !toolbarPanel.isVisible { toolbarPanel.orderFrontRegardless() }
-        if let controlPanel, !controlPanel.isVisible { controlPanel.orderFrontRegardless() }
     }
 
-    private func layoutInlinePanels(session: SelectionSession) {
-        guard let rect = session.selectionRect,
-              let toolbar = toolbarPanel, let control = controlPanel else { return }
+    /// 上下文样式条尺寸随选中标注/工具变化，需要跟随内容同步面板尺寸
+    private func syncInlinePanelSizes(showStyle: Bool) {
+        let panels: [SelectionHUDPanel] = [toolbarPanel, showStyle ? controlPanel : nil].compactMap { $0 }
+        for panel in panels {
+            guard let content = panel.contentView else { continue }
+            content.layoutSubtreeIfNeeded()
+            let size = content.fittingSize
+            guard size.width > 4, size.height > 4 else { continue }
+            if abs(panel.frame.width - size.width) > 0.5 || abs(panel.frame.height - size.height) > 0.5 {
+                content.frame = NSRect(origin: .zero, size: size)
+                panel.setContentSize(size)
+            }
+        }
+    }
+
+    /// 主工具栏与可选样式条上下堆叠布局（类似截图工具的顶栏 + 属性栏）：
+    /// - 优先整体放在选区上方：样式条紧贴选区，主工具栏在样式条上方
+    /// - 其次整体放在选区下方：主工具栏紧贴选区，样式条在工具栏下方
+    /// - 空间不足时贴选区内部或屏幕边缘
+    private func layoutInlinePanels(session: SelectionSession, showStyle: Bool) {
+        guard let rect = session.selectionRect, let toolbar = toolbarPanel else { return }
+        let control = showStyle ? controlPanel : nil
         let screen = ScreenGeometry.dominantScreen(for: rect) ?? ScreenGeometry.primaryScreen ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? ScreenGeometry.screensUnion
         let margin: CGFloat = 10
+        let gap: CGFloat = 6
         let tSize = toolbar.frame.size
-        let cSize = control.frame.size
-        let rectArea = max(rect.width * rect.height, 1)
+        let cSize = control?.frame.size ?? .zero
 
-        func overlapArea(_ a: NSRect, _ b: NSRect) -> CGFloat {
-            let i = a.intersection(b)
-            return i.isNull ? 0 : i.width * i.height
+        func clampX(_ width: CGFloat) -> CGFloat {
+            min(max(rect.midX - width / 2, visible.minX + 6), visible.maxX - width - 6)
         }
-        func clampX(_ originX: CGFloat, width: CGFloat) -> CGFloat {
-            min(max(originX, visible.minX + 6), visible.maxX - width - 6)
-        }
-        func isValid(_ origin: NSPoint, size: CGSize) -> Bool {
+        func fits(_ origin: NSPoint, _ size: CGSize) -> Bool {
             origin.x >= visible.minX + 4 && origin.y >= visible.minY + 4 &&
             origin.x + size.width <= visible.maxX - 4 && origin.y + size.height <= visible.maxY - 4
         }
 
-        struct Candidate {
-            let origin: NSPoint
+        struct Placement {
+            let toolbar: NSPoint
+            let style: NSPoint?
             let penalty: CGFloat
         }
+        var placements: [Placement] = []
 
-        var toolbarCandidates: [Candidate] = []
-        // 工具栏：优先选区上方，其次下方，不够放时贴选区/屏幕内侧
-        let aboveToolbar = NSPoint(x: clampX(rect.midX - tSize.width / 2, width: tSize.width), y: rect.maxY + margin)
-        if isValid(aboveToolbar, size: tSize) { toolbarCandidates.append(Candidate(origin: aboveToolbar, penalty: 0)) }
-        let belowToolbar = NSPoint(x: clampX(rect.midX - tSize.width / 2, width: tSize.width), y: rect.minY - margin - tSize.height)
-        if isValid(belowToolbar, size: tSize) { toolbarCandidates.append(Candidate(origin: belowToolbar, penalty: 1)) }
-        let insideTopToolbar = NSPoint(x: clampX(rect.midX - tSize.width / 2, width: tSize.width), y: min(rect.maxY - tSize.height - 8, visible.maxY - tSize.height - 6))
-        if isValid(insideTopToolbar, size: tSize) { toolbarCandidates.append(Candidate(origin: insideTopToolbar, penalty: 8)) }
-        let insideBottomToolbar = NSPoint(x: clampX(rect.midX - tSize.width / 2, width: tSize.width), y: max(rect.minY + 8, visible.minY + 6))
-        if isValid(insideBottomToolbar, size: tSize) { toolbarCandidates.append(Candidate(origin: insideBottomToolbar, penalty: 9)) }
-
-        var controlCandidates: [Candidate] = []
-        // 控制条：优先选区下方，其次上方，不够放时贴选区/屏幕底部
-        let belowControl = NSPoint(x: clampX(rect.midX - cSize.width / 2, width: cSize.width), y: rect.minY - margin - cSize.height)
-        if isValid(belowControl, size: cSize) { controlCandidates.append(Candidate(origin: belowControl, penalty: 0)) }
-        let aboveControl = NSPoint(x: clampX(rect.midX - cSize.width / 2, width: cSize.width), y: rect.maxY + margin)
-        if isValid(aboveControl, size: cSize) { controlCandidates.append(Candidate(origin: aboveControl, penalty: 1)) }
-        let screenBottom = NSPoint(x: clampX(rect.midX - cSize.width / 2, width: cSize.width), y: visible.minY + 12)
-        if isValid(screenBottom, size: cSize) { controlCandidates.append(Candidate(origin: screenBottom, penalty: 4)) }
-        let insideBottomControl = NSPoint(x: clampX(rect.midX - cSize.width / 2, width: cSize.width), y: max(rect.minY + 8, visible.minY + 8))
-        if isValid(insideBottomControl, size: cSize) { controlCandidates.append(Candidate(origin: insideBottomControl, penalty: 6)) }
-        let insideTopControl = NSPoint(x: clampX(rect.midX - cSize.width / 2, width: cSize.width), y: min(rect.maxY - cSize.height - 8, visible.maxY - cSize.height - 8))
-        if isValid(insideTopControl, size: cSize) { controlCandidates.append(Candidate(origin: insideTopControl, penalty: 7)) }
-
-        guard !toolbarCandidates.isEmpty, !controlCandidates.isEmpty else { return }
-
-        var bestToolbar = toolbarCandidates[0]
-        var bestControl = controlCandidates[0]
-        var bestScore = CGFloat.greatestFiniteMagnitude
-        for tc in toolbarCandidates {
-            let tFrame = NSRect(origin: tc.origin, size: tSize)
-            for cc in controlCandidates {
-                let cFrame = NSRect(origin: cc.origin, size: cSize)
-                let overlapPanels = overlapArea(tFrame, cFrame)
-                let overlapSel = (overlapArea(tFrame, rect) + overlapArea(cFrame, rect)) / rectArea
-                var score = tc.penalty + cc.penalty + overlapSel * 20
-                if overlapPanels > 0.5 { score += 1000 + overlapPanels / 100 }
-                if score < bestScore {
-                    bestScore = score
-                    bestToolbar = tc
-                    bestControl = cc
-                }
+        // 1) 选区上方：主工具栏紧贴选区，样式条在工具栏外侧（更上方），
+        //    避免样式条插在工具栏与选区画面之间
+        do {
+            let toolbarY = rect.maxY + margin
+            let styleY = toolbarY + tSize.height + gap
+            let tPoint = NSPoint(x: clampX(tSize.width), y: toolbarY)
+            let sPoint = showStyle ? NSPoint(x: clampX(cSize.width), y: styleY) : nil
+            if fits(tPoint, tSize) && (sPoint == nil || fits(sPoint!, cSize)) {
+                placements.append(Placement(toolbar: tPoint, style: sPoint, penalty: 0))
             }
         }
-        if toolbar.frame.origin != bestToolbar.origin {
-            toolbar.setFrameOrigin(bestToolbar.origin)
+        // 2) 选区下方：工具栏在上紧贴选区，样式条在工具栏下方
+        do {
+            let toolbarY = rect.minY - margin - tSize.height
+            let styleY = toolbarY - gap - cSize.height
+            let tPoint = NSPoint(x: clampX(tSize.width), y: toolbarY)
+            let sPoint = showStyle ? NSPoint(x: clampX(cSize.width), y: styleY) : nil
+            if fits(tPoint, tSize) && (sPoint == nil || fits(sPoint!, cSize)) {
+                placements.append(Placement(toolbar: tPoint, style: sPoint, penalty: 1))
+            }
         }
-        if control.frame.origin != bestControl.origin {
-            control.setFrameOrigin(bestControl.origin)
+        // 3) 选区内部顶部：样式条在最上方，工具栏在样式条与选区内容之间
+        do {
+            let toolbarY = min(rect.maxY - tSize.height - 8, visible.maxY - tSize.height - 6)
+            let styleY = toolbarY + tSize.height + gap
+            let tPoint = NSPoint(x: clampX(tSize.width), y: toolbarY)
+            let sPoint = showStyle ? NSPoint(x: clampX(cSize.width), y: styleY) : nil
+            if fits(tPoint, tSize) && (sPoint == nil || fits(sPoint!, cSize)) {
+                placements.append(Placement(toolbar: tPoint, style: sPoint, penalty: 6))
+            }
+        }
+        // 4) 选区内部底部：样式条在下，工具栏在样式条上方
+        do {
+            let styleY = max(rect.minY + 8, visible.minY + 6)
+            let toolbarY = styleY + cSize.height + gap
+            let tPoint = NSPoint(x: clampX(tSize.width), y: toolbarY)
+            let sPoint = showStyle ? NSPoint(x: clampX(cSize.width), y: styleY) : nil
+            if fits(tPoint, tSize) && (sPoint == nil || fits(sPoint!, cSize)) {
+                placements.append(Placement(toolbar: tPoint, style: sPoint, penalty: 7))
+            }
+        }
+
+        let chosen: Placement
+        if let best = placements.min(by: { $0.penalty < $1.penalty }) {
+            chosen = best
+        } else {
+            // 兜底：贴屏幕顶部，保证至少可见（可能覆盖选区）
+            let toolbarY = min(visible.maxY - tSize.height - 6, rect.maxY + margin)
+            let styleY = toolbarY + tSize.height + gap
+            let tPoint = NSPoint(x: clampX(tSize.width), y: max(visible.minY + 6, toolbarY))
+            let sPoint = showStyle ? NSPoint(x: clampX(cSize.width), y: max(visible.minY + 6, styleY)) : nil
+            chosen = Placement(toolbar: tPoint, style: sPoint, penalty: 99)
+        }
+        if toolbar.frame.origin != chosen.toolbar {
+            toolbar.setFrameOrigin(chosen.toolbar)
+        }
+        if let control, let p = chosen.style, control.frame.origin != p {
+            control.setFrameOrigin(p)
         }
     }
 
@@ -539,11 +708,17 @@ final class SelectionOverlayController {
                                         styleMask: [.borderless, .nonactivatingPanel],
                                         backing: .buffered, defer: false)
         configureInlinePanel(toolbar)
+        toolbar.onEscape = { [weak self] in self?.cancel() }
         let toolbarHost = NSHostingView(rootView: InlineToolbarView(
             store: store,
             onOpenImageWatermark: { [weak self] in self?.chooseInlineImageWatermark() },
             onStartScroll: { [weak self] in self?.inlineStartScrollCapture() },
-            onExtractText: { [weak self] in self?.inlineExtractText() }
+            onExtractText: { [weak self] in self?.inlineExtractText() },
+            onRecord: { [weak self] in self?.inlineStartRecording() },
+            onPin: { [weak self] in self?.inlinePin() },
+            onCopy: { [weak self] in self?.inlineCopy() },
+            onSave: { [weak self] in self?.inlineSave() },
+            onCancel: { [weak self] in self?.cancel() }
         ))
         toolbarHost.layoutSubtreeIfNeeded()
         let tsize = toolbarHost.fittingSize
@@ -555,13 +730,8 @@ final class SelectionOverlayController {
                                         styleMask: [.borderless, .nonactivatingPanel],
                                         backing: .buffered, defer: false)
         configureInlinePanel(control)
-        let controlHost = NSHostingView(rootView: InlineControlBarView(
-            store: store,
-            onPin: { [weak self] in self?.inlinePin() },
-            onCopy: { [weak self] in self?.inlineCopy() },
-            onSave: { [weak self] in self?.inlineSave() },
-            onCancel: { [weak self] in self?.cancel() }
-        ))
+        control.onEscape = { [weak self] in self?.cancel() }
+        let controlHost = NSHostingView(rootView: InlineControlBarView(store: store))
         controlHost.layoutSubtreeIfNeeded()
         let csize = controlHost.fittingSize
         controlHost.frame = NSRect(origin: .zero, size: csize)
@@ -576,6 +746,8 @@ final class SelectionOverlayController {
         InlineTooltipPresenter.shared.hide()
         guard let session, let store = session.annotationStore, session.phase == .annotating else { return }
         guard !session.isTextExtractionActive, !session.textExtractionLoading else { return }
+        // 用户主动提取文字：取消尚未完成的自动打码检测，优先执行文字识别
+        store.cancelAutoRedactDetection()
         guard ImageAnalyzer.isSupported else {
             OCRResultPanelController.shared.extractText(from: store.baseImage)
             return
@@ -602,6 +774,8 @@ final class SelectionOverlayController {
         Task { @MainActor [weak self, weak session, weak hostView] in
             guard let self else { return }
             do {
+                // 直接使用 VisionKit 实时文字识别（不等待后台自动打码，避免被其阻塞；
+                // 不加超时回退，保证识别结果始终以图上划选覆盖层呈现）
                 let analyzer = ImageAnalyzer()
                 var config = ImageAnalyzer.Configuration(.text)
                 config.locales = ["zh-Hans", "zh-Hant", "en-US"]
@@ -740,12 +914,36 @@ final class SelectionOverlayController {
         ocrPanel = nil
     }
 
+    /// 在选区内标注栏点击「录制」：保留当前选区，切换到录制选区调整 HUD（显示效果/音频选项与「开始录制」）
+    private func inlineStartRecording() {
+        InlineTooltipPresenter.shared.hide()
+        guard let session, session.phase == .annotating, session.selectionRect != nil else { return }
+        if let store = session.annotationStore, store.editingTextID != nil {
+            store.finishTextEditing()
+        }
+        session.annotationStore?.cancelAutoRedactDetection()
+        cleanupOCRResources()
+        // 移除标注面板与标注订阅，保留遮罩窗口继续承担选区拖拽调整
+        storeSubscription?.cancel()
+        storeSubscription = nil
+        toolbarPanel?.orderOut(nil)
+        toolbarPanel?.contentView = nil
+        toolbarPanel = nil
+        controlPanel?.orderOut(nil)
+        controlPanel?.contentView = nil
+        controlPanel = nil
+        session.enterRecordAdjustMode()
+        focusOverlayHost(for: session)
+        refresh()
+    }
+
     private func inlineStartScrollCapture() {
         InlineTooltipPresenter.shared.hide()
         guard let session, session.phase == .annotating,
               let rect = session.selectionRect, session.annotationStore != nil else { return }
         let scale = ScreenGeometry.dominantScreen(for: rect)?.backingScaleFactor ?? session.pixelScale
         let handler = scrollHandler
+        session.annotationStore?.cancelAutoRedactDetection()
         // 保留遮罩窗口与选区框（滚动期间作为视口指示），只移除标注面板与标注状态
         storeSubscription?.cancel()
         storeSubscription = nil
@@ -771,6 +969,7 @@ final class SelectionOverlayController {
 
     private func returnToSelectionAdjustment() {
         guard let session, session.phase == .annotating else { return }
+        session.annotationStore?.cancelAutoRedactDetection()
         storeSubscription?.cancel()
         storeSubscription = nil
         toolbarPanel?.orderOut(nil)

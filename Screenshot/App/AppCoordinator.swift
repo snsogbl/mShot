@@ -33,6 +33,10 @@ final class AppCoordinator {
         }
         hotkeys.registerAll(hotkeys: settings.hotkeys)
         PermissionManager.shared.refresh()
+
+        RecordingController.shared.onRequestSelection = { [weak self] in
+            self?.startRecordingSelection()
+        }
     }
 
     // MARK: - 热键入口
@@ -41,10 +45,53 @@ final class AppCoordinator {
         switch action {
         case .region:
             guard requireScreenRecording() else { return }
+            guard !RecordingController.shared.isRecording else { return }
+            if case .preparing = RecordingController.shared.state { return }
+            if case .countdown = RecordingController.shared.state { return }
             startSelection()
         case .pin:
             handlePinHotkey()
+        case .record:
+            guard requireScreenRecording() else { return }
+            RecordingController.shared.handleRecordHotkey()
         }
+    }
+
+    /// 状态栏面板「区域录制」按钮入口：仅在空闲时进入录制选区
+    func startRecordingFlow() {
+        guard case .idle = RecordingController.shared.state else { return }
+        guard requireScreenRecording() else { return }
+        RecordingController.shared.handleRecordHotkey()
+    }
+
+    /// 状态栏面板「全屏录制」按钮入口：直接整屏录制鼠标所在显示器（含菜单栏与 Dock）
+    func startFullScreenRecordingFlow() {
+        guard case .idle = RecordingController.shared.state else { return }
+        guard !selectionController.isActive, !isCapturingSelection else { return }
+        guard requireScreenRecording() else { return }
+        if let key = NSApp.keyWindow {
+            key.orderOut(nil)
+        }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = ScreenGeometry.screen(containing: mouse)
+            ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        RecordingController.shared.syncDefaultsFromSettings()
+        RecordingController.shared.beginPreparation(region: screen.frame,
+                                                    pixelScale: screen.backingScaleFactor)
+    }
+
+    private func startRecordingSelection() {
+        guard !selectionController.isActive, !isCapturingSelection else { return }
+        RecordingController.shared.syncDefaultsFromSettings()
+        selectionController.start(mode: .record,
+                                  inlineAnnotation: false,
+                                  onComplete: { [weak self] result in
+                                      self?.handleSelectionResult(result)
+                                  },
+                                  onCancel: {},
+                                  onError: { [weak self] error in
+                                      self?.presentError(title: "录制选区失败", error: error)
+                                  })
     }
 
     /// 全局「钉图」快捷键：优先钉当前正在标注/编辑/长截图的画面，否则钉最近复制的截图或剪贴板图片
@@ -65,6 +112,7 @@ final class AppCoordinator {
 
     private func startSelection() {
         guard !selectionController.isActive, !isCapturingSelection else { return }
+        RecordingController.shared.syncDefaultsFromSettings()
         // 区域截图：框选松手后直接在选区内标注；工具栏内提供长截图按钮
         selectionController.start(mode: .region,
                                   inlineAnnotation: settings.postCaptureAction == .openEditor,
@@ -110,7 +158,14 @@ final class AppCoordinator {
         case .scroll:
             scrollController.begin(region: result.rect, scale: result.pixelScale)
 
+        case .record:
+            RecordingController.shared.beginPreparation(region: result.rect, pixelScale: result.pixelScale)
+
         case .region, .element:
+            if let frozen = result.frozenFrame {
+                handleCapturedImage(frozen.image, imageScale: frozen.scale)
+                return
+            }
             isCapturingSelection = true
             let rect = result.rect
             Task { @MainActor [weak self] in
@@ -124,6 +179,10 @@ final class AppCoordinator {
             }
 
         case .window:
+            if let frozen = result.frozenFrame {
+                handleCapturedImage(frozen.image, imageScale: frozen.scale)
+                return
+            }
             isCapturingSelection = true
             let rect = result.rect
             let windowID = result.windowID
@@ -155,20 +214,52 @@ final class AppCoordinator {
         case .openEditor:
             AnnotationEditorWindowController.shared.open(image: image, imageScale: imageScale)
 
-        case .copyOriginal:
-            ImageExporter.copyToPasteboard(image, scale: imageScale)
-            PinController.shared.rememberCopiedImage(image, imageScale: imageScale)
-            ToastPresenter.shared.show("已复制原图到剪贴板，按 \(settings.hotkey(for: .pin).display) 可钉上屏")
-
-        case .save:
-            saveAndNotify(image: image, imageScale: imageScale, copy: false)
-
-        case .saveAndCopy:
-            saveAndNotify(image: image, imageScale: imageScale, copy: true)
+        case .copyOriginal, .save, .saveAndCopy:
+            guard settings.autoRedactEnabled else {
+                performDirectPostCaptureAction(image: image, imageScale: imageScale, autoRedacted: 0)
+                return
+            }
+            let keywords = settings.autoRedactKeywordList
+            let blockSize = CGFloat(max(2, settings.mosaicBlockSize))
+            Task { @MainActor [weak self] in
+                let matches = await AutoRedactService.detectSensitiveRegions(
+                    in: image,
+                    imageScale: imageScale,
+                    customKeywords: keywords
+                ) ?? []
+                let output = AutoRedactService.renderRedacted(
+                    image: image,
+                    imageScale: imageScale,
+                    matches: matches,
+                    blockSize: blockSize
+                )
+                self?.performDirectPostCaptureAction(image: output,
+                                                     imageScale: imageScale,
+                                                     autoRedacted: matches.count)
+            }
         }
     }
 
-    private func saveAndNotify(image: CGImage, imageScale: CGFloat, copy: Bool) {
+    private func performDirectPostCaptureAction(image: CGImage, imageScale: CGFloat, autoRedacted: Int) {
+        let redactedPrefix = autoRedacted > 0 ? "已自动打码 \(autoRedacted) 处并" : ""
+        switch settings.postCaptureAction {
+        case .openEditor:
+            break
+        case .copyOriginal:
+            ImageExporter.copyToPasteboard(image, scale: imageScale)
+            PinController.shared.rememberCopiedImage(image, imageScale: imageScale)
+            ToastPresenter.shared.show(redactedPrefix.isEmpty
+                                       ? "已复制原图到剪贴板，按 \(settings.hotkey(for: .pin).display) 可钉上屏"
+                                       : "\(redactedPrefix)复制到剪贴板，按 \(settings.hotkey(for: .pin).display) 可钉上屏")
+        case .save:
+            saveAndNotify(image: image, imageScale: imageScale, copy: false, autoRedacted: autoRedacted)
+        case .saveAndCopy:
+            saveAndNotify(image: image, imageScale: imageScale, copy: true, autoRedacted: autoRedacted)
+        }
+    }
+
+    private func saveAndNotify(image: CGImage, imageScale: CGFloat, copy: Bool, autoRedacted: Int) {
+        let redactedPrefix = autoRedacted > 0 ? "已自动打码 \(autoRedacted) 处并" : ""
         do {
             let url = try ImageExporter.save(image: image,
                                              format: settings.exportFormat,
@@ -179,9 +270,9 @@ final class AppCoordinator {
             if copy {
                 ImageExporter.copyToPasteboard(image, scale: imageScale)
                 PinController.shared.rememberCopiedImage(image, imageScale: imageScale)
-                ToastPresenter.shared.show("已保存并复制：\(url.lastPathComponent)，按 \(settings.hotkey(for: .pin).display) 可钉上屏")
+                ToastPresenter.shared.show("\(redactedPrefix)保存并复制：\(url.lastPathComponent)，按 \(settings.hotkey(for: .pin).display) 可钉上屏")
             } else {
-                ToastPresenter.shared.show("已保存：\(url.lastPathComponent)")
+                ToastPresenter.shared.show("\(redactedPrefix)保存：\(url.lastPathComponent)")
             }
         } catch {
             presentError(title: "保存失败", error: error)

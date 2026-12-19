@@ -11,6 +11,7 @@ import Carbon.HIToolbox
 enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
     case region
     case pin
+    case record
 
     var id: String { rawValue }
 
@@ -19,6 +20,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .region: return 1
         case .pin: return 2
+        case .record: return 3
         }
     }
 
@@ -26,6 +28,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .region: return "区域截图"
         case .pin: return "钉图"
+        case .record: return "区域录制"
         }
     }
 
@@ -35,6 +38,8 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
             return "自由框选，自动识别窗口/元素并吸附；实时取色放大镜（按 C 复制颜色），松手直接标注"
         case .pin:
             return "把最近复制的截图或剪贴板图片钉在屏幕上；在标注/编辑/长截图中按下则钉住当前画面"
+        case .record:
+            return "框选区域开始录屏，支持 GIF / MP4 导出与键盘鼠标操作可视化；录制中再次按下停止录制"
         }
     }
 
@@ -42,16 +47,18 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .region: return "viewfinder"
         case .pin: return "pin"
+        case .record: return "record.circle"
         }
     }
 
-    /// 默认快捷键：区域截图 ⌘1，钉图 ⌘2
+    /// 默认快捷键：区域截图 ⌘1，钉图 ⌘2，区域录制 ⌘3
     var defaultHotkey: Hotkey {
         let mods = UInt32(cmdKey)
         let key: UInt32
         switch self {
         case .region: key = UInt32(kVK_ANSI_1)
         case .pin: key = UInt32(kVK_ANSI_2)
+        case .record: key = UInt32(kVK_ANSI_3)
         }
         return Hotkey(keyCode: key, modifiers: mods,
                       display: Hotkey.displayString(keyCode: key, modifiers: mods))
@@ -134,8 +141,39 @@ struct Hotkey: Codable, Equatable, Hashable {
         return "Key\(keyCode)"
     }
 
+    /// 键盘布局缓存（TIS 输入源接口要求主线程调用，后台导出线程使用缓存或 ANSI 兜底，避免线程断言崩溃）
+    private static let keyNameCacheLock = NSLock()
+    private static var keyNameCache: [UInt32: String] = [:]
+
+    /// 主线程预热按键显示名缓存（导出/渲染在后台线程时可直接命中）
+    static func prewarmKeyNames(_ keyCodes: [UInt32]) {
+        guard Thread.isMainThread else { return }
+        for code in keyCodes {
+            _ = keyName(for: code)
+        }
+    }
+
     /// 使用 UCKeyTranslate 读取当前键盘布局下的字符
     private static func character(for keyCode: UInt32) -> String? {
+        if Thread.isMainThread {
+            let value = layoutCharacter(for: keyCode)
+            if let value {
+                keyNameCacheLock.lock()
+                keyNameCache[keyCode] = value
+                keyNameCacheLock.unlock()
+            }
+            return value
+        }
+        // 后台线程禁止调用 TIS / HIToolbox（会触发 dispatch_assert_queue 崩溃）
+        keyNameCacheLock.lock()
+        let cached = keyNameCache[keyCode]
+        keyNameCacheLock.unlock()
+        if let cached { return cached }
+        return ansiFallback(keyCode)
+    }
+
+    /// 主线程调用：基于当前键盘布局解析字符
+    private static func layoutCharacter(for keyCode: UInt32) -> String? {
         guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
               let layoutPointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
             return ansiFallback(keyCode)

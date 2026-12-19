@@ -8,6 +8,7 @@
 
 import AppKit
 import CoreGraphics
+import CoreText
 import Foundation
 
 final class SelectionOverlayView: NSView, NSTextFieldDelegate {
@@ -293,6 +294,17 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         let screenFrame = screen.frame
         let boundsRect = bounds
 
+        // 0) 截图选区冻结画面：整屏快照铺在遮罩下面，遮罩只压暗选区外，
+        //    选区挖空处仍显示冻结画面（不是后面的实时桌面），因此菜单/悬浮提示也会被定住
+        if session.shouldShowFrozenBackground, let frozen = session.frozenImage(for: screen) {
+            ctx.saveGState()
+            ctx.interpolationQuality = .high
+            ctx.translateBy(x: boundsRect.minX, y: boundsRect.maxY)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(frozen, in: CGRect(origin: .zero, size: boundsRect.size))
+            ctx.restoreGState()
+        }
+
         // 1) 半透明遮罩 + 选区挖空（even-odd）
         var activeSelectionLocal: CGRect?
         if let sel = session.selectionRect, sel.width > 0.5, sel.height > 0.5,
@@ -469,7 +481,8 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         }
 
         // 5) 取色放大镜（区域截图时跟随鼠标显示，按 C 复制颜色、↑ 切格式、P 切坐标）
-        if session.phase == .selecting, screen.frame.contains(mouse) {
+        // 选区调整阶段隐藏，避免挡住选区边缘手柄（截图与录制选区通用）
+        if session.phase == .selecting, !session.isAdjusting, screen.frame.contains(mouse) {
             drawColorLoupe(ctx: ctx, within: boundsRect, mouse: mouse)
         }
     }
@@ -563,27 +576,21 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         ctx.strokePath()
         ctx.restoreGState()
 
-        // 信息区
+        // 信息区（使用 CoreText 直接绘制，避免 NSStringDrawing 与字体属性桥接的潜在异常）
         let coord = session.colorDisplayCoordinate(at: mouse, screen: sample.screen, pixel: center)
         let coordText = "(\(coord.x), \(coord.y))"
-        let coordAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.white
-        ]
-        let coordSize = (coordText as NSString).size(withAttributes: coordAttrs)
+        let monoFont = Self.monospacedFont(size: 12, bold: true)
+        let coordWidth = measureText(coordText, font: monoFont).width
         let infoTop = gridRect.maxY + 8
-        (coordText as NSString).draw(at: CGPoint(x: panelRect.midX - coordSize.width / 2, y: infoTop), withAttributes: coordAttrs)
+        drawTextTopLeft(coordText, font: monoFont, color: .white,
+                        at: CGPoint(x: panelRect.midX - coordWidth / 2, y: infoTop), in: ctx)
 
         // 色块 + 当前格式色值
         let valueText = session.colorFormat.value(for: color)
-        let valueAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.white
-        ]
-        let valueSize = (valueText as NSString).size(withAttributes: valueAttrs)
+        let valueWidth = measureText(valueText, font: monoFont).width
         let swatchSide: CGFloat = 14
         let valueRowY = infoTop + 20
-        let rowWidth = swatchSide + 6 + valueSize.width
+        let rowWidth = swatchSide + 6 + valueWidth
         let rowStartX = panelRect.midX - rowWidth / 2
         let swatchRect = CGRect(x: rowStartX, y: valueRowY + 1, width: swatchSide, height: swatchSide)
         let swatchPath = CGPath(roundedRect: swatchRect, cornerWidth: 2, cornerHeight: 2, transform: nil)
@@ -596,18 +603,55 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         ctx.setLineWidth(1)
         ctx.strokePath()
         ctx.restoreGState()
-        (valueText as NSString).draw(at: CGPoint(x: rowStartX + swatchSide + 6, y: valueRowY), withAttributes: valueAttrs)
+        drawTextTopLeft(valueText, font: monoFont, color: .white,
+                        at: CGPoint(x: rowStartX + swatchSide + 6, y: valueRowY), in: ctx)
 
-        let hintAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.78)
-        ]
+        let hintFont = Self.systemFont(size: 11)
         let hints = ["↑: 切换颜色格式", "C: 复制颜色值", "P: 切换全局/相对坐标"]
         var hintY = valueRowY + 22
         for line in hints {
-            (line as NSString).draw(at: CGPoint(x: panelRect.minX + 12, y: hintY), withAttributes: hintAttrs)
+            drawTextTopLeft(line, font: hintFont, color: NSColor.white.withAlphaComponent(0.78),
+                            at: CGPoint(x: panelRect.minX + 12, y: hintY), in: ctx)
             hintY += 15
         }
+    }
+
+    // MARK: - CoreText 文本工具（直接绘制，避免 NSStringDrawing 属性桥接异常）
+
+    private static func systemFont(size: CGFloat) -> CTFont {
+        CTFontCreateUIFontForLanguage(.system, size, nil)
+            ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+    }
+
+    private static func monospacedFont(size: CGFloat, bold: Bool) -> CTFont {
+        CTFontCreateWithName((bold ? "Menlo-Bold" : "Menlo-Regular") as CFString, size, nil)
+    }
+
+    private func makeLine(_ text: String, font: CTFont, color: NSColor) -> CTLine {
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]
+        return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+    }
+
+    private func measureText(_ text: String, font: CTFont) -> CGSize {
+        let line = makeLine(text, font: font, color: .white)
+        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+        return CGSize(width: ceil(width), height: ceil(ascent + descent))
+    }
+
+    private func drawTextTopLeft(_ text: String, font: CTFont, color: NSColor, at point: CGPoint, in ctx: CGContext) {
+        let line = makeLine(text, font: font, color: color)
+        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+        _ = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
+        ctx.saveGState()
+        ctx.translateBy(x: point.x, y: point.y + ascent)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.textPosition = .zero
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
     }
 
     private func drawInlineSelection(for ann: Annotation, store: AnnotationStore, sx: CGFloat, sy: CGFloat, in ctx: CGContext) {
@@ -639,14 +683,11 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
     }
 
     private func drawCenterPill(text: String, in rect: CGRect, ctx: CGContext, within bounds: CGRect) {
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12.5, weight: .medium),
-            .foregroundColor: NSColor.white
-        ]
-        let textSize = (text as NSString).size(withAttributes: attrs)
+        let font = Self.systemFont(size: 12.5)
+        let textSize = measureText(text, font: font)
         let padX: CGFloat = 12, padY: CGFloat = 6
-        let boxW = ceil(textSize.width) + padX * 2
-        let boxH = ceil(textSize.height) + padY * 2
+        let boxW = textSize.width + padX * 2
+        let boxH = textSize.height + padY * 2
         let box = CGRect(x: rect.midX - boxW / 2, y: rect.midY - boxH / 2, width: boxW, height: boxH)
         ctx.saveGState()
         let path = CGPath(roundedRect: box, cornerWidth: 8, cornerHeight: 8, transform: nil)
@@ -654,21 +695,18 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.78).cgColor)
         ctx.fillPath()
         ctx.restoreGState()
-        (text as NSString).draw(at: CGPoint(x: box.minX + padX, y: box.minY + padY), withAttributes: attrs)
+        drawTextTopLeft(text, font: font, color: .white, at: CGPoint(x: box.minX + padX, y: box.minY + padY), in: ctx)
     }
 
     // MARK: - 标签绘制
 
     private func drawPill(text: String, at point: CGPoint, in ctx: CGContext, within bounds: CGRect) {
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor.white
-        ]
-        let textSize = (text as NSString).size(withAttributes: attrs)
+        let font = Self.systemFont(size: 12)
+        let textSize = measureText(text, font: font)
         let padX: CGFloat = 8
         let padY: CGFloat = 5
-        let boxW = ceil(textSize.width) + padX * 2
-        let boxH = ceil(textSize.height) + padY * 2
+        let boxW = textSize.width + padX * 2
+        let boxH = textSize.height + padY * 2
         var origin = point
         if origin.x + boxW > bounds.maxX - 6 { origin.x = bounds.maxX - 6 - boxW }
         if origin.x < 6 { origin.x = 6 }
@@ -681,19 +719,16 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.78).cgColor)
         ctx.fillPath()
         ctx.restoreGState()
-        (text as NSString).draw(at: CGPoint(x: rect.minX + padX, y: rect.minY + padY), withAttributes: attrs)
+        drawTextTopLeft(text, font: font, color: .white, at: CGPoint(x: rect.minX + padX, y: rect.minY + padY), in: ctx)
     }
 
     private func drawHintPill(text: String, in ctx: CGContext, within bounds: CGRect, topInset: CGFloat) {
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12.5, weight: .medium),
-            .foregroundColor: NSColor.white
-        ]
-        let textSize = (text as NSString).size(withAttributes: attrs)
+        let font = Self.systemFont(size: 12.5)
+        let textSize = measureText(text, font: font)
         let padX: CGFloat = 12
         let padY: CGFloat = 6
-        let boxW = min(bounds.width - 20, ceil(textSize.width) + padX * 2)
-        let boxH = ceil(textSize.height) + padY * 2
+        let boxW = min(bounds.width - 20, textSize.width + padX * 2)
+        let boxH = textSize.height + padY * 2
         let rect = CGRect(x: (bounds.width - boxW) / 2, y: topInset + 10, width: boxW, height: boxH)
         ctx.saveGState()
         let path = CGPath(roundedRect: rect, cornerWidth: 8, cornerHeight: 8, transform: nil)
@@ -701,6 +736,6 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.66).cgColor)
         ctx.fillPath()
         ctx.restoreGState()
-        (text as NSString).draw(at: CGPoint(x: rect.minX + padX, y: rect.minY + padY), withAttributes: attrs)
+        drawTextTopLeft(text, font: font, color: .white, at: CGPoint(x: rect.minX + padX, y: rect.minY + padY), in: ctx)
     }
 }

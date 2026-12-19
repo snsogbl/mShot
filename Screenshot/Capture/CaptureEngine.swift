@@ -220,7 +220,69 @@ final class CaptureEngine {
         }
     }
 
-    // MARK: - 全屏快照（取色器）
+    // MARK: - 全屏快照（取色器 / 冻结选区）
+
+    /// 从已冻结的整屏快照中裁出 AppKit 全局区域（坐标与 captureRegion 一致）。
+    /// 任一相交屏幕缺少快照时返回 nil，由调用方回退到实时捕获，避免输出新旧混合画面。
+    func cropFrozenRegion(_ appKitRect: NSRect,
+                          from snapshots: [CGDirectDisplayID: CGImage]) -> CapturedFrame? {
+        let rect = appKitRect.standardized
+        guard rect.width >= 1, rect.height >= 1, !snapshots.isEmpty else { return nil }
+        let screens = NSScreen.screens.filter { $0.frame.intersects(rect) }
+        guard !screens.isEmpty else { return nil }
+        let targetScale = ScreenGeometry.dominantScreen(for: rect)?.backingScaleFactor ?? screens[0].backingScaleFactor
+
+        struct Piece {
+            let image: CGImage
+            let intersection: NSRect
+        }
+        var pieces: [Piece] = []
+        for screen in screens {
+            let intersection = screen.frame.intersection(rect)
+            guard !intersection.isNull, intersection.width >= 0.5, intersection.height >= 0.5 else { continue }
+            let displayID = ScreenGeometry.displayID(of: screen)
+            guard let snapshot = snapshots[displayID] else { return nil }
+            let scaleX = CGFloat(snapshot.width) / max(screen.frame.width, 0.001)
+            let scaleY = CGFloat(snapshot.height) / max(screen.frame.height, 0.001)
+            let cropX = Int(((intersection.minX - screen.frame.minX) * scaleX).rounded())
+            let cropY = Int(((screen.frame.maxY - intersection.maxY) * scaleY).rounded())
+            let cropW = max(1, Int((intersection.width * scaleX).rounded()))
+            let cropH = max(1, Int((intersection.height * scaleY).rounded()))
+            let imageBounds = CGRect(x: 0, y: 0, width: snapshot.width, height: snapshot.height)
+            let cropRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH).intersection(imageBounds)
+            guard !cropRect.isNull, cropRect.width >= 1, cropRect.height >= 1,
+                  let cropped = snapshot.cropping(to: cropRect) else { return nil }
+            pieces.append(Piece(image: cropped, intersection: intersection))
+        }
+        guard !pieces.isEmpty else { return nil }
+        if pieces.count == 1, screens.count == 1 {
+            return CapturedFrame(image: pieces[0].image, scale: targetScale)
+        }
+
+        let outputW = max(1, Int((rect.width * targetScale).rounded()))
+        let outputH = max(1, Int((rect.height * targetScale).rounded()))
+        guard let ctx = CGContext(data: nil,
+                                  width: outputW,
+                                  height: outputH,
+                                  bitsPerComponent: 8,
+                                  bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        ctx.interpolationQuality = .high
+        for piece in pieces {
+            let relX = piece.intersection.minX - rect.minX
+            let relYBottom = piece.intersection.minY - rect.minY
+            let dest = CGRect(x: (relX * targetScale).rounded(),
+                              y: (relYBottom * targetScale).rounded(),
+                              width: (piece.intersection.width * targetScale).rounded(),
+                              height: (piece.intersection.height * targetScale).rounded())
+            ctx.draw(piece.image, in: dest)
+        }
+        guard let composite = ctx.makeImage() else { return nil }
+        return CapturedFrame(image: composite, scale: targetScale)
+    }
 
     /// 捕获每块屏幕的完整画面（按 displayID 索引），始终排除本 App 的所有窗口
     func captureDisplaySnapshots() async throws -> [CGDirectDisplayID: CGImage] {

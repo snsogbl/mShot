@@ -12,7 +12,7 @@
 //      · 放大镜：颜色 + 粗细 + 倍率
 //      · 马赛克：块大小（无颜色）
 //      · 聚光灯 / 图片水印：无颜色样式（提示操作方式）
-//      · 指针且未选中任何标注：仅提示与动作按钮
+//      · 指针且未选中任何标注：不显示样式行，仅显示动作按钮
 //
 
 import AppKit
@@ -57,53 +57,133 @@ struct InlineToolbarView: View {
     let onOpenImageWatermark: () -> Void
     let onStartScroll: () -> Void
     let onExtractText: () -> Void
+    let onRecord: () -> Void
+    let onPin: () -> Void
+    let onCopy: () -> Void
+    let onSave: () -> Void
+    let onCancel: () -> Void
+
+    private let buttonSize = CGSize(width: 34, height: 30)
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 1) {
             pointerButton
-            divider
+            separator
             ForEach(AnnotationKind.allCases.filter { !$0.isAdvanced }) { kind in
                 toolButton(kind)
             }
-            divider
+            separator
             ForEach(AnnotationKind.allCases.filter { $0.isAdvanced }) { kind in
                 toolButton(kind)
             }
-            divider
-            Button {
+            separator
+            plainIconButton("arrow.up.arrow.down", help: "滚动长截图：以当前选区为滚动视口，自动/手动滚动并拼接长图") {
                 onStartScroll()
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 13.5, weight: .medium))
-                    .frame(width: 32, height: 28)
-                    .foregroundStyle(Color.primary.opacity(0.85))
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.clear))
             }
-            .buttonStyle(.plain)
-            .inlineHelp("滚动长截图：以当前选区为滚动视口，自动/手动滚动并拼接长图")
-
-            Button {
+            plainIconButton("text.viewfinder", help: "提取文字：识别当前截图中的文字（中英文），可选中或一键复制") {
                 onExtractText()
-            } label: {
-                Image(systemName: "text.viewfinder")
-                    .font(.system(size: 13.5, weight: .medium))
-                    .frame(width: 32, height: 28)
-                    .foregroundStyle(Color.primary.opacity(0.85))
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.clear))
             }
-            .buttonStyle(.plain)
-            .inlineHelp("提取文字：识别当前截图中的文字（中英文），可选中或一键复制")
+            autoRedactButton
+            recordButton
+            separator
+            iconButton("arrow.uturn.backward", help: "撤销（⌘Z）", disabled: !store.canUndo) { store.undo() }
+            iconButton("arrow.uturn.forward", help: "重做（⇧⌘Z）", disabled: !store.canRedo) { store.redo() }
+            separator
+            iconButton("pin.fill", help: "钉在屏幕上") { onPin() }
+            copyButton
+            iconButton("square.and.arrow.down", help: "按设置目录与格式保存带标注图片（⌘S）") { onSave() }
+            iconButton("xmark", help: "放弃本次截图（Esc）", tint: Color.primary.opacity(0.65)) { onCancel() }
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
         .background(GlassBarBackground(cornerRadius: 14))
     }
 
-    private var divider: some View {
+    private var separator: some View {
         Divider()
-            .frame(height: 22)
+            .frame(height: 20)
             .overlay(Color.primary.opacity(0.14))
             .padding(.horizontal, 2)
+    }
+
+    private func baseIcon(_ systemName: String, size: CGFloat = 13.5) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: size, weight: .medium))
+            .frame(width: buttonSize.width, height: buttonSize.height)
+            .contentShape(Rectangle())
+    }
+
+    private func iconButton(_ symbol: String, help: String, disabled: Bool = false, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            baseIcon(symbol)
+                .foregroundStyle(disabled ? Color.primary.opacity(0.25) : (tint ?? Color.primary.opacity(0.85)))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .inlineHelp(help)
+    }
+
+    private func plainIconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            baseIcon(symbol)
+                .foregroundStyle(Color.primary.opacity(0.85))
+        }
+        .buttonStyle(.plain)
+        .inlineHelp(help)
+    }
+
+    private var copyButton: some View {
+        Button {
+            onCopy()
+        } label: {
+            Image(systemName: "doc.on.doc")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(Color.primary.opacity(0.85))
+                .frame(width: buttonSize.width, height: buttonSize.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .inlineHelp("复制带标注图片到剪贴板（⌘C）")
+    }
+
+    private var autoRedactButton: some View {
+        let active = store.autoRedactedCount > 0
+        let busy = store.isAutoRedacting
+        return Button {
+            store.toggleAutoRedact()
+        } label: {
+            ZStack {
+                if busy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.7)
+                } else {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 13.5, weight: .medium))
+                }
+            }
+            .frame(width: buttonSize.width, height: buttonSize.height)
+            .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.85))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .inlineHelp(active
+                    ? "取消自动打码（已打码 \(store.autoRedactedCount) 处）"
+                    : "自动打码：本地识别并打码手机号、邮箱、身份证号、银行卡号、Token/密码及自定义关键词")
+    }
+
+    private var recordButton: some View {
+        Button {
+            onRecord()
+        } label: {
+            baseIcon("record.circle", size: 14)
+                .foregroundStyle(Color.primary.opacity(0.85))
+        }
+        .buttonStyle(.plain)
+        .inlineHelp("录制：以当前选区作为录制区域（可先拖动选区边缘/手柄调整范围）")
     }
 
     private var pointerButton: some View {
@@ -111,9 +191,7 @@ struct InlineToolbarView: View {
         return Button {
             store.setTool(.pointer)
         } label: {
-            Image(systemName: "cursorarrow")
-                .font(.system(size: 13.5, weight: .semibold))
-                .frame(width: 32, height: 28)
+            baseIcon("cursorarrow", size: 13.5)
                 .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.82))
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
         }
@@ -127,7 +205,6 @@ struct InlineToolbarView: View {
         return Button {
             if kind == .textWatermark {
                 if let existing = store.annotations.last(where: { $0.kind == .textWatermark }) {
-                    // 已有文字水印：切回水印按钮只选中它进行编辑，不再重复添加
                     store.select(existing.id)
                     store.setTool(.pointer)
                 } else {
@@ -146,24 +223,17 @@ struct InlineToolbarView: View {
                 store.setTool(.annotation(kind))
             }
         } label: {
-            Image(systemName: kind.symbolName)
-                .font(.system(size: 13.5, weight: .medium))
-                .frame(width: 32, height: 28)
+            baseIcon(kind.symbolName, size: 13.5)
                 .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.82))
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.accentColor.opacity(0.16) : Color.clear))
         }
         .buttonStyle(.plain)
         .inlineHelp("\(kind.title)：\(kind.helpText)")
     }
-
 }
 
 struct InlineControlBarView: View {
     @ObservedObject var store: AnnotationStore
-    let onPin: () -> Void
-    let onCopy: () -> Void
-    let onSave: () -> Void
-    let onCancel: () -> Void
 
     /// 样式面板对应的标注类型：优先当前选中的标注，其次当前激活的标注工具
     private var contextKind: AnnotationKind? {
@@ -179,130 +249,48 @@ struct InlineControlBarView: View {
     private var selected: Annotation? { store.selectedAnnotation }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                if let kind = contextKind {
-                    Text(kind.title)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.primary.opacity(0.85))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
+        if let kind = contextKind {
+            HStack(spacing: 8) {
+                Label(kind.title, systemImage: kind.symbolName)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
 
-                    styleControls(for: kind)
+                Divider().frame(height: 18).overlay(Color.primary.opacity(0.14))
 
-                    if let sel = selected, sel.isTextEditable {
-                        InlineTextEditor(text: sel.text, onTextSubmit: { newText in
-                            store.applyText(newText)
-                        }, autoFocus: sel.kind == .textWatermark)
-                        .frame(width: 128)
-                    }
-                    if kind == .textWatermark || kind == .imageWatermark {
-                        sliderControl(title: "透明度",
-                                      valueText: "\(Int((store.currentWatermarkOpacity * 100).rounded()))%",
-                                      value: Binding(get: { CGFloat(store.currentWatermarkOpacity) },
-                                                     set: { store.applyWatermarkOpacity(Double($0)) }),
-                                      range: 0.05...1.0)
-                        Button {
-                            store.deleteSelected()
-                        } label: {
-                            Label("删除水印", systemImage: "trash")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.red)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .inlineHelp("删除当前水印")
-                    }
+                styleControls(for: kind)
 
-                    Spacer(minLength: 0)
-                } else {
-                    Image(systemName: "cursorarrow")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Text("未选中标注：点击画布上的标注，或选择上方工具后在此调整对应样式")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+                if let sel = selected, sel.isTextEditable {
+                    InlineTextEditor(text: sel.text, onTextSubmit: { newText in
+                        store.applyText(newText)
+                    }, autoFocus: sel.kind == .textWatermark)
+                    .frame(width: 140)
                 }
-            }
-            .frame(height: 22)
 
-            HStack(spacing: 5) {
-                iconButton("arrow.uturn.backward", help: "撤销（⌘Z）", disabled: !store.canUndo) { store.undo() }
-                iconButton("arrow.uturn.forward", help: "重做（⇧⌘Z）", disabled: !store.canRedo) { store.redo() }
-
-                Divider().frame(height: 16).overlay(Color.primary.opacity(0.14))
-
-                iconButton("arrow.down.to.line", help: "置底", disabled: selected == nil) { store.moveLayer(.back) }
-                iconButton("arrow.down.square", help: "下移一层", disabled: selected == nil) { store.moveLayer(.down) }
-                iconButton("arrow.up.square", help: "上移一层", disabled: selected == nil) { store.moveLayer(.up) }
-                iconButton("arrow.up.to.line", help: "置顶", disabled: selected == nil) { store.moveLayer(.front) }
-                iconButton("trash", help: "删除选中标注（Delete）", disabled: selected == nil, tint: .red) { store.deleteSelected() }
-
+                if kind == .textWatermark || kind == .imageWatermark {
+                    sliderControl(title: "透明度",
+                                  valueText: "\(Int((store.currentWatermarkOpacity * 100).rounded()))%",
+                                  value: Binding(get: { CGFloat(store.currentWatermarkOpacity) },
+                                                 set: { store.applyWatermarkOpacity(Double($0)) }),
+                                  range: 0.05...1.0)
+                }
 
                 if let sel = selected {
-                    Text(sel.kind.title)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Text("拖选区边缘/手柄调整范围 · 拖空白移动选区 · Enter/双击复制 · Esc 取消")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    Divider().frame(height: 18).overlay(Color.primary.opacity(0.14))
+                    if sel.kind != .textWatermark && sel.kind != .imageWatermark {
+                        iconButton("arrow.down.to.line", help: "置底") { store.moveLayer(.back) }
+                        iconButton("arrow.down.square", help: "下移一层") { store.moveLayer(.down) }
+                        iconButton("arrow.up.square", help: "上移一层") { store.moveLayer(.up) }
+                        iconButton("arrow.up.to.line", help: "置顶") { store.moveLayer(.front) }
+                    }
+                    iconButton("trash", help: "删除选中标注（Delete）", tint: .red) { store.deleteSelected() }
                 }
-
-                Spacer(minLength: 6)
-
-                Button {
-                    onPin()
-                } label: {
-                    Label("钉住", systemImage: "pin.fill")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .inlineHelp("钉在屏幕上")
-
-                Button {
-                    onCopy()
-                } label: {
-                    Label("复制", systemImage: "doc.on.doc")
-                        .font(.system(size: 12, weight: .semibold))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .inlineHelp("复制带标注图片到剪贴板（⌘C）")
-
-                Button {
-                    onSave()
-                } label: {
-                    Label("保存", systemImage: "square.and.arrow.down")
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .inlineHelp("按设置目录与格式保存带标注图片（⌘S）")
-
-
-                Button(role: .destructive) {
-                    onCancel()
-                } label: {
-                    Text("取消")
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .inlineHelp("放弃本次截图（Esc）")
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(GlassBarBackground(cornerRadius: 12))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(width: 900, alignment: .leading)
-        .background(GlassBarBackground(cornerRadius: 14))
     }
 
     // MARK: - 不同标注类型对应不同的样式控件
@@ -413,8 +401,8 @@ struct InlineControlBarView: View {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 26, height: 24)
-                .foregroundStyle(disabled ? Color.primary.opacity(0.25) : (tint ?? Color.primary.opacity(0.9)))
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.06)))
+                .foregroundStyle(disabled ? Color.primary.opacity(0.25) : (tint ?? Color.primary.opacity(0.85)))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)

@@ -418,6 +418,7 @@ struct AnnotationEditorView: View {
             .help("单独导出干净原图（不含任何标注）")
 
             Button {
+                store.cancelAutoRedactDetection()
                 OCRResultPanelController.shared.extractText(from: store.baseImage)
             } label: {
                 Label("提取文字", systemImage: "text.viewfinder")
@@ -426,6 +427,28 @@ struct AnnotationEditorView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .help("提取画面中的文字（OCR，本地离线识别）")
+
+            Button {
+                store.toggleAutoRedact()
+            } label: {
+                if store.isAutoRedacting {
+                    HStack(spacing: 4) {
+                        ProgressView().controlSize(.mini)
+                        Text("打码中…").font(.system(size: 12))
+                    }
+                } else {
+                    Label(store.autoRedactedCount > 0 ? "取消打码" : "自动打码",
+                          systemImage: "wand.and.stars")
+                        .font(.system(size: 12, weight: store.autoRedactedCount > 0 ? .semibold : .regular))
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(store.autoRedactedCount > 0 ? Color.accentColor : nil)
+            .controlSize(.small)
+            .disabled(store.isAutoRedacting)
+            .help(store.autoRedactedCount > 0
+                  ? "取消自动打码（已打码 \(store.autoRedactedCount) 处，保留手动标注）"
+                  : "自动识别并打码手机号、邮箱、身份证号、银行卡号、Token/密码及自定义关键词")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)

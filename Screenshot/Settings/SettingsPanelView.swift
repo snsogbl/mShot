@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 private enum SettingsTab: String, CaseIterable, Identifiable {
     case general
     case shortcuts
+    case record
     case scroll
     case annotation
     case permissions
@@ -21,6 +22,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "通用"
         case .shortcuts: return "快捷键"
+        case .record: return "录制"
         case .scroll: return "长截图"
         case .annotation: return "标注"
         case .permissions: return "权限"
@@ -31,6 +33,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape"
         case .shortcuts: return "keyboard"
+        case .record: return "record.circle"
         case .scroll: return "arrow.up.arrow.down"
         case .annotation: return "pencil.tip"
         case .permissions: return "lock.shield"
@@ -56,6 +59,7 @@ struct SettingsPanelView: View {
                     switch selectedTab {
                     case .general: generalTab
                     case .shortcuts: shortcutsTab
+                    case .record: recordingTab
                     case .scroll: scrollTab
                     case .annotation: annotationTab
                     case .permissions: permissionsTab
@@ -88,11 +92,12 @@ struct SettingsPanelView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("墨截")
                     .font(.system(size: 15, weight: .semibold))
-                Text("原生截图 · 标注 · 滚动长图 · 取色")
+                Text("原生截图 · 标注 · 滚动长图 · 取色 · 录屏")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             Spacer()
+
             Button {
                 NSApp.terminate(nil)
             } label: {
@@ -196,6 +201,33 @@ struct SettingsPanelView: View {
                         .controlSize(.small)
                     }
                     Text(settings.postCaptureAction.subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            SettingsSection("自动打码") {
+                Toggle(isOn: $settings.autoRedactEnabled) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("自动打码敏感信息").font(.system(size: 12.5))
+                        Text("截图后自动本地识别并打码手机号、邮箱、身份证号、银行卡号、Token / 密码等敏感信息；标注栏的魔法棒按钮可随时取消或重新打码。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("自定义关键词")
+                        .font(.system(size: 12.5))
+                    TextField("多个关键词用逗号或换行分隔，例如：项目代号、内部编号", text: $settings.autoRedactCustomKeywords, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12))
+                        .lineLimit(2...4)
+                    Text("除内置规则外，命中的自定义关键词也会被打码（不区分大小写）。")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -356,6 +388,159 @@ struct SettingsPanelView: View {
         }
     }
 
+    // MARK: - 录制
+
+    private var recordingTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsSection("导出默认") {
+                SettingRowLabel(title: "默认导出格式") {
+                    Picker("", selection: $settings.recordingDefaultFormat) {
+                        ForEach(RecordingExportFormat.allCases) { format in
+                            Text(format.shortTitle).tag(format)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 120)
+                    .controlSize(.small)
+                }
+                Text("录制完成后在编辑器里仍可切换 GIF / MP4 导出；导出目录沿用「通用」页的保存目录（文件名 Recording_时间）。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SettingsSection("录制行为") {
+                SettingRowLabel(title: "开始前倒计时") {
+                    Picker("", selection: $settings.recordingCountdownSeconds) {
+                        Text("立即开始").tag(0)
+                        Text("3 秒").tag(3)
+                        Text("5 秒").tag(5)
+                    }
+                    .labelsHidden()
+                    .frame(width: 110)
+                    .controlSize(.small)
+                }
+                SettingRowLabel(title: "最长录制时长") {
+                    Picker("", selection: $settings.recordingMaxDurationSeconds) {
+                        Text("1 分钟").tag(60)
+                        Text("3 分钟").tag(180)
+                        Text("5 分钟").tag(300)
+                        Text("10 分钟").tag(600)
+                        Text("30 分钟").tag(1800)
+                    }
+                    .labelsHidden()
+                    .frame(width: 110)
+                    .controlSize(.small)
+                }
+                SettingRowLabel(title: "音频") {
+                    Picker("", selection: $settings.recordingAudioSource) {
+                        ForEach(RecordingAudioSource.allCases) { source in
+                            Text(source.title).tag(source)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 170)
+                    .controlSize(.small)
+                }
+                Text("默认不录音频；可在录制选区 HUD 中临时切换，录制中控制条会显示当前音频状态。系统声音仅捕获本应用之外正在播放的声音，麦克风首次使用需授权。GIF 不包含音频。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SettingsSection("画面可视化默认效果") {
+                Toggle("键盘按键显示", isOn: $settings.recordingOverlaySettings.showKeyboard)
+                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 12.5))
+                Toggle("鼠标点击涟漪", isOn: $settings.recordingOverlaySettings.showClicks)
+                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 12.5))
+                Toggle("鼠标移动轨迹", isOn: $settings.recordingOverlaySettings.showTrail)
+                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 12.5))
+                Toggle("光标高亮光环", isOn: $settings.recordingOverlaySettings.showCursorHighlight)
+                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 12.5))
+
+                SettingRowLabel(title: "按键徽章位置") {
+                    Picker("", selection: $settings.recordingOverlaySettings.corner) {
+                        ForEach(RecordingOverlayCorner.allCases) { corner in
+                            Text(corner.title).tag(corner)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 100)
+                    .controlSize(.small)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text("按键停留时长").font(.system(size: 12.5))
+                        Spacer()
+                        Text(String(format: "%.1fs", settings.recordingOverlaySettings.keyDisplayDuration))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.recordingOverlaySettings.keyDisplayDuration, in: 0.5...3.0, step: 0.1)
+                        .controlSize(.small)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text("轨迹拖尾时长").font(.system(size: 12.5))
+                        Spacer()
+                        Text(String(format: "%.2fs", settings.recordingOverlaySettings.trailDuration))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.recordingOverlaySettings.trailDuration, in: 0.2...1.5, step: 0.05)
+                        .controlSize(.small)
+                }
+                Text("录制时只采集按键 keyCode 与鼠标位置，不记录输入的文字内容。导出前可在编辑器里按本次录制单独调整，无需重新录制。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SettingsSection("智能镜头") {
+                Toggle("点击区自动放大", isOn: $settings.recordingOverlaySettings.showClickZoom)
+                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 12.5))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text("放大倍率").font(.system(size: 12.5))
+                        Spacer()
+                        Text(String(format: "%.1fx", settings.recordingOverlaySettings.clickZoomScale))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.recordingOverlaySettings.clickZoomScale, in: 1.2...2.5, step: 0.1)
+                        .controlSize(.small)
+                        .disabled(!settings.recordingOverlaySettings.showClickZoom)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text("停留时长").font(.system(size: 12.5))
+                        Spacer()
+                        Text(String(format: "%.1fs", settings.recordingOverlaySettings.clickZoomHold))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.recordingOverlaySettings.clickZoomHold, in: 0.4...3.0, step: 0.1)
+                        .controlSize(.small)
+                        .disabled(!settings.recordingOverlaySettings.showClickZoom)
+                }
+                Text("默认关闭。点击后会平滑放大到点击位置，保持一段时间后缩回；连续点击平滑跟随。仅影响导出与编辑器预览；在编辑器中可对每次点击单独开关、调整倍率和停留时长，也可以手动框选添加区域放大。放大时建议使用 MP4 30/60fps 或 GIF 25fps。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SettingsSection("权限提示") {
+                VStack(alignment: .leading, spacing: 6) {
+                    tipLine("键盘/鼠标可视化依赖「辅助功能」权限（全局监听输入事件）；未授权时仍可正常录屏，只是不显示按键与点击效果。")
+                    tipLine("录制区域需位于单块屏幕内；跨屏选区会自动限制到当前主屏幕。麦克风与系统声音需要系统授权（首次使用时弹窗）。")
+                }
+            }
+        }
+    }
+
     // MARK: - 长截图
 
     private var scrollTab: some View {
@@ -480,7 +665,7 @@ struct SettingsPanelView: View {
             PermissionCard(title: "屏幕录制",
                            symbol: "rectangle.dashed.badge.record",
                            granted: permissions.screenRecordingGranted,
-                           description: "捕获屏幕画面必需：区域截图、滚动长截图都依赖它。首次请求时系统会弹出授权窗口；授权后如截图仍失败，请退出并重新打开本应用。",
+                           description: "捕获屏幕画面必需：区域截图、滚动长截图与录屏都依赖它。首次请求时系统会弹出授权窗口；授权后如截图/录屏仍失败，请退出并重新打开本应用。",
                            actions: {
                                HStack(spacing: 8) {
                                    if !permissions.screenRecordingGranted {
@@ -497,7 +682,7 @@ struct SettingsPanelView: View {
             PermissionCard(title: "辅助功能",
                            symbol: "accessibility",
                            granted: permissions.accessibilityGranted,
-                           description: "用于区域截图的界面元素自动识别（AXUIElement）。未授权时：元素识别自动降级为窗口识别并提示；截图与长截图不受影响。",
+                           description: "用于区域截图的界面元素自动识别（AXUIElement），以及录屏时全局监听键盘/鼠标事件生成按键与点击可视化效果。未授权时：元素识别自动降级为窗口识别；录屏仍可正常进行，但不显示键鼠效果。",
                            actions: {
                                HStack(spacing: 8) {
                                    if !permissions.accessibilityGranted {

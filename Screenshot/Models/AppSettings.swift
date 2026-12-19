@@ -116,6 +116,14 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(enableElementRecognition, forKey: Keys.enableElementRecognition) }
     }
 
+    // MARK: 自动打码
+    @Published var autoRedactEnabled: Bool {
+        didSet { defaults.set(autoRedactEnabled, forKey: Keys.autoRedactEnabled) }
+    }
+    @Published var autoRedactCustomKeywords: String {
+        didSet { defaults.set(autoRedactCustomKeywords, forKey: Keys.autoRedactCustomKeywords) }
+    }
+
     // MARK: 取色器
     @Published var colorCopyFormat: ColorFormat {
         didSet { defaults.set(colorCopyFormat.rawValue, forKey: Keys.colorCopyFormat) }
@@ -124,11 +132,48 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(recentColors, forKey: Keys.recentColors) }
     }
 
+    // MARK: 录屏
+    @Published var recordingDefaultFormat: RecordingExportFormat {
+        didSet { defaults.set(recordingDefaultFormat.rawValue, forKey: Keys.recordingDefaultFormat) }
+    }
+    @Published var recordingCountdownSeconds: Int {
+        didSet { defaults.set(recordingCountdownSeconds, forKey: Keys.recordingCountdownSeconds) }
+    }
+    @Published var recordingMaxDurationSeconds: Int {
+        didSet { defaults.set(recordingMaxDurationSeconds, forKey: Keys.recordingMaxDurationSeconds) }
+    }
+    @Published var recordingAudioSource: RecordingAudioSource {
+        didSet { defaults.set(recordingAudioSource.rawValue, forKey: Keys.recordingAudioSource) }
+    }
+    @Published var recordingOverlaySettings: RecordingOverlaySettings {
+        didSet {
+            if let data = try? JSONEncoder().encode(recordingOverlaySettings) {
+                defaults.set(data, forKey: Keys.recordingOverlaySettings)
+            }
+        }
+    }
+
     // MARK: 开机自启（真实状态由 SMAppService 维护）
     @Published var launchAtLogin: Bool = false
 
     var defaultAnnotationColor: RGBAColor {
         RGBAColor(hex: annotationColorHex) ?? RGBAColor.palette[0]
+    }
+
+    /// 自定义关键词列表：支持换行、中英文逗号、顿号、分号分隔，去重且忽略大小写
+    var autoRedactKeywordList: [String] {
+        let separators = CharacterSet(charactersIn: "\n\r,，、;；")
+        var seen: Set<String> = []
+        var result: [String] = []
+        for raw in autoRedactCustomKeywords.components(separatedBy: separators) {
+            let keyword = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !keyword.isEmpty else { continue }
+            let key = keyword.lowercased()
+            if seen.insert(key).inserted {
+                result.append(keyword)
+            }
+        }
+        return result
     }
 
     private enum Keys {
@@ -144,8 +189,15 @@ final class AppSettings: ObservableObject {
         static let magnifierZoom = "settings.magnifierZoom"
         static let enableWindowSnap = "settings.enableWindowSnap"
         static let enableElementRecognition = "settings.enableElementRecognition"
+        static let autoRedactEnabled = "settings.autoRedactEnabled"
+        static let autoRedactCustomKeywords = "settings.autoRedactCustomKeywords"
         static let colorCopyFormat = "settings.colorCopyFormat"
         static let recentColors = "settings.recentColors"
+        static let recordingDefaultFormat = "settings.recordingDefaultFormat"
+        static let recordingCountdownSeconds = "settings.recordingCountdownSeconds"
+        static let recordingMaxDurationSeconds = "settings.recordingMaxDurationSeconds"
+        static let recordingAudioSource = "settings.recordingAudioSource"
+        static let recordingOverlaySettings = "settings.recordingOverlaySettings"
     }
 
     private init() {
@@ -188,8 +240,23 @@ final class AppSettings: ObservableObject {
         } else {
             enableElementRecognition = defaults.bool(forKey: Keys.enableElementRecognition)
         }
+        // 默认关闭，用户可在通用设置中开启
+        autoRedactEnabled = defaults.bool(forKey: Keys.autoRedactEnabled)
+        autoRedactCustomKeywords = defaults.string(forKey: Keys.autoRedactCustomKeywords) ?? ""
         colorCopyFormat = ColorFormat(rawValue: defaults.string(forKey: Keys.colorCopyFormat) ?? "") ?? .hex
         recentColors = defaults.stringArray(forKey: Keys.recentColors) ?? []
+        recordingDefaultFormat = RecordingExportFormat(rawValue: defaults.string(forKey: Keys.recordingDefaultFormat) ?? "") ?? .gif
+        let savedCountdown = defaults.object(forKey: Keys.recordingCountdownSeconds) as? Int ?? 3
+        recordingCountdownSeconds = [0, 3, 5].contains(savedCountdown) ? savedCountdown : 3
+        let savedMaxDuration = defaults.object(forKey: Keys.recordingMaxDurationSeconds) as? Int ?? 300
+        recordingMaxDurationSeconds = max(30, min(savedMaxDuration, 1800))
+        recordingAudioSource = RecordingAudioSource(rawValue: defaults.string(forKey: Keys.recordingAudioSource) ?? "") ?? .none
+        if let data = defaults.data(forKey: Keys.recordingOverlaySettings),
+           let decoded = try? JSONDecoder().decode(RecordingOverlaySettings.self, from: data) {
+            recordingOverlaySettings = decoded
+        } else {
+            recordingOverlaySettings = RecordingOverlaySettings()
+        }
         refreshLaunchAtLoginStatus()
     }
 

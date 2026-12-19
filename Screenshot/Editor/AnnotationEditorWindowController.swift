@@ -71,6 +71,11 @@ final class AnnotationEditorWindowController {
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
 
+        // 设置开启时，编辑器打开后自动执行一次本地打码（不阻塞操作，可在右侧操作栏取消）
+        if settings.autoRedactEnabled {
+            store.startAutoRedact(showEmptyToast: false, showResultToast: true, delay: 0.45)
+        }
+
         // 等 SwiftUI 视图挂载后，再次强制激活窗口并把第一响应者交给画布（支持 Delete / Cmd+Z / 方向键）
         DispatchQueue.main.async { [weak window] in
             guard let window, let contentView = window.contentView else { return }

@@ -339,8 +339,32 @@ final class ScrollCaptureController {
             return
         }
         let screen = ScreenGeometry.dominantScreen(for: session.region)
-        PinController.shared.pin(image: image, imageScale: session.scale, screen: screen)
-        ToastPresenter.shared.show("已钉在屏幕上")
+        let scale = session.scale
+        let settings = AppSettings.shared
+        if settings.autoRedactEnabled {
+            let keywords = settings.autoRedactKeywordList
+            let blockSize = CGFloat(max(2, settings.mosaicBlockSize))
+            Task { @MainActor in
+                let matches = await AutoRedactService.detectSensitiveRegions(
+                    in: image,
+                    imageScale: scale,
+                    customKeywords: keywords
+                ) ?? []
+                let output = AutoRedactService.renderRedacted(
+                    image: image,
+                    imageScale: scale,
+                    matches: matches,
+                    blockSize: blockSize
+                )
+                PinController.shared.pin(image: output, imageScale: scale, screen: screen)
+                ToastPresenter.shared.show(matches.isEmpty
+                                           ? "已钉在屏幕上"
+                                           : "已自动打码 \(matches.count) 处并钉在屏幕上")
+            }
+        } else {
+            PinController.shared.pin(image: image, imageScale: scale, screen: screen)
+            ToastPresenter.shared.show("已钉在屏幕上")
+        }
     }
 
     func dismiss(session: ScrollCaptureSession) {
