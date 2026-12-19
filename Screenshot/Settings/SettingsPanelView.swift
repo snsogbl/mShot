@@ -339,7 +339,7 @@ struct SettingsPanelView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("当前版本 \(UpdateChecker.currentVersionDisplay)")
                                 .font(.system(size: 12.5, weight: .medium))
-                            Text("从 GitHub Releases 检查，有新版本时自动下载安装并重启")
+                            Text("启动后每天自动检查；发现新版本自动下载、验证、安装并重启")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -365,23 +365,6 @@ struct SettingsPanelView: View {
                     }
 
                     updateStatusView
-
-                    Toggle(isOn: Binding(get: { settings.autoCheckUpdates }, set: { newValue in
-                        settings.autoCheckUpdates = newValue
-                        if newValue {
-                            updater.scheduleAutomaticCheckIfNeeded()
-                        }
-                    })) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("自动检查更新").font(.system(size: 12.5))
-                            Text("启动后最多每天检查一次；发现新版本会自动下载、验证、安装并重启。仅请求 GitHub Releases 信息，不上传本地数据。")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
                 }
             }
         }

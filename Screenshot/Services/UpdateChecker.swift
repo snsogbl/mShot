@@ -161,7 +161,7 @@ final class UpdateChecker: ObservableObject {
 
     /// 启动后调度一次自动检查；距离上次检查不足 24 小时则跳过
     func scheduleAutomaticCheckIfNeeded() {
-        guard AppSettings.shared.autoCheckUpdates, !Self.isAppStoreBuild else { return }
+        guard !Self.isAppStoreBuild else { return }
         let now = Date().timeIntervalSince1970
         let last = defaults.double(forKey: Keys.lastAutoCheckAt)
         if last > 0, now - last < 24 * 3600 { return }
@@ -175,7 +175,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func performAutomaticCheck() async {
-        guard !isBusy, AppSettings.shared.autoCheckUpdates, !Self.isAppStoreBuild else { return }
+        guard !isBusy, !Self.isAppStoreBuild else { return }
         isChecking = true
         status = .checking
         let result = await fetchLatestRelease()

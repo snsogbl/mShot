@@ -153,11 +153,6 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    // MARK: 更新检查
-    @Published var autoCheckUpdates: Bool {
-        didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoCheckUpdates) }
-    }
-
     // MARK: 开机自启（真实状态由 SMAppService 维护）
     @Published var launchAtLogin: Bool = false
 
@@ -203,7 +198,6 @@ final class AppSettings: ObservableObject {
         static let recordingMaxDurationSeconds = "settings.recordingMaxDurationSeconds"
         static let recordingAudioSource = "settings.recordingAudioSource"
         static let recordingOverlaySettings = "settings.recordingOverlaySettings"
-        static let autoCheckUpdates = "settings.autoCheckUpdates"
     }
 
     private init() {
@@ -268,11 +262,6 @@ final class AppSettings: ObservableObject {
         let savedMaxDuration = defaults.object(forKey: Keys.recordingMaxDurationSeconds) as? Int ?? 300
         recordingMaxDurationSeconds = max(30, min(savedMaxDuration, 1800))
         recordingAudioSource = RecordingAudioSource(rawValue: defaults.string(forKey: Keys.recordingAudioSource) ?? "") ?? .none
-        if defaults.object(forKey: Keys.autoCheckUpdates) == nil {
-            autoCheckUpdates = true
-        } else {
-            autoCheckUpdates = defaults.bool(forKey: Keys.autoCheckUpdates)
-        }
         if let data = defaults.data(forKey: Keys.recordingOverlaySettings),
            let decoded = try? JSONDecoder().decode(RecordingOverlaySettings.self, from: data) {
             recordingOverlaySettings = decoded
