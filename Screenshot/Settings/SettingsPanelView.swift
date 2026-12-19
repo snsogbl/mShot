@@ -45,6 +45,7 @@ struct SettingsPanelView: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var permissions = PermissionManager.shared
     @ObservedObject private var hotkeyManager = HotkeyManager.shared
+    @ObservedObject private var updater = UpdateChecker.shared
 
     @State private var selectedTab: SettingsTab = .general
     @State private var alertMessage: String?
@@ -322,6 +323,91 @@ struct SettingsPanelView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+            }
+
+            SettingsSection("版本与更新") {
+                if UpdateChecker.isAppStoreBuild {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("当前版本 \(UpdateChecker.currentVersionDisplay)")
+                            .font(.system(size: 12.5))
+                        Text("App Store 版本由 App Store 自动更新。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("当前版本 \(UpdateChecker.currentVersionDisplay)")
+                                .font(.system(size: 12.5, weight: .medium))
+                            Text("从 GitHub Releases 检查最新版本")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button {
+                            Task { await updater.checkManually() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if updater.isChecking {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .scaleEffect(0.7)
+                                }
+                                Text(updater.isChecking ? "检查中…" : "检查更新")
+                                    .font(.system(size: 12))
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(updater.isChecking)
+                        .help("从 GitHub Releases 检查是否有新版本")
+                    }
+
+                    if let update = updater.availableUpdate {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 15))
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("发现新版本 \(update.tagName)")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text("当前 \(UpdateChecker.currentVersionDisplay)，可前往 GitHub 下载新版安装包。")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Button {
+                                updater.openRelease(update)
+                            } label: {
+                                Label("前往下载", systemImage: "arrow.down.to.line")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.accentColor.opacity(0.10)))
+                    }
+
+                    Toggle(isOn: Binding(get: { settings.autoCheckUpdates }, set: { newValue in
+                        settings.autoCheckUpdates = newValue
+                        if newValue {
+                            updater.scheduleAutomaticCheckIfNeeded()
+                        }
+                    })) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("自动检查更新").font(.system(size: 12.5))
+                            Text("启动后最多每天检查一次 GitHub Releases；仅获取公开版本信息，不上传任何本地数据。")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                }
             }
         }
     }

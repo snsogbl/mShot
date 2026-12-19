@@ -37,6 +37,8 @@ final class AppCoordinator {
         RecordingController.shared.onRequestSelection = { [weak self] in
             self?.startRecordingSelection()
         }
+
+        UpdateChecker.shared.scheduleAutomaticCheckIfNeeded()
     }
 
     // MARK: - 热键入口
