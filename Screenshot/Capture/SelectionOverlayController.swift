@@ -170,8 +170,11 @@ final class SelectionOverlayController {
             session.frozenScreenImages = frozenSnapshots
         }
 
+        // 先按当前鼠标位置算好初始悬浮高亮窗口，保证第一帧就包含挖空高亮区域；
+        // 否则首帧全屏压暗、下一帧鼠标移动高亮大窗口时整屏突然变亮，看起来像闪一下。
+        session.mouseMoved(at: NSEvent.mouseLocation)
+
         // 为每块屏幕创建遮罩窗口
-        AppActivation.bringToFront()
         var keyWindow: SelectionOverlayWindow?
         let mouseScreen = ScreenGeometry.screen(containing: NSEvent.mouseLocation)
 
@@ -191,17 +194,25 @@ final class SelectionOverlayController {
             window.ignoresMouseEvents = false
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             window.hidesOnDeactivate = false
+            window.animationBehavior = .none
 
             let view = SelectionOverlayView(frame: NSRect(origin: .zero, size: screen.frame.size),
                                             session: session,
                                             screen: screen)
             window.contentView = view
+            window.displayIfNeeded()
             windows.append(window)
             if screen == mouseScreen || (mouseScreen == nil && keyWindow == nil) {
                 keyWindow = window
             }
+        }
+
+        // 先把冻结遮罩全部铺到屏幕上，再激活本应用/切键盘焦点，
+        // 避免激活瞬间焦点变化或窗口切换在遮罩出现前露出一帧，看起来像整屏闪一下。
+        for window in windows {
             window.orderFrontRegardless()
         }
+        AppActivation.bringToFront()
 
         if let keyWindow {
             keyWindow.makeKeyAndOrderFront(nil)
@@ -213,12 +224,6 @@ final class SelectionOverlayController {
             if let view = first.contentView {
                 first.makeFirstResponder(view)
             }
-        }
-
-        // 初始鼠标位置刷新一次（取色放大镜）
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.isActive else { return }
-            self.session?.mouseMoved(at: NSEvent.mouseLocation)
         }
 
         if frozenSnapshots.isEmpty {

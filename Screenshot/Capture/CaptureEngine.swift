@@ -295,8 +295,11 @@ final class CaptureEngine {
             guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else { continue }
             let filter = SCContentFilter(display: scDisplay, excludingWindows: own)
             let config = SCStreamConfiguration()
-            config.width = max(1, scDisplay.width)
-            config.height = max(1, scDisplay.height)
+            // SCDisplay.width/height 是点（如主屏 Retina 为 1512×982），这里必须按物理像素抓取，
+            // 否则冻结底图和取色放大镜在 Retina 屏上会只有 1x 分辨率，最终截图明显发虚。
+            let scale = screen.backingScaleFactor
+            config.width = max(1, Int((CGFloat(scDisplay.width) * scale).rounded()))
+            config.height = max(1, Int((CGFloat(scDisplay.height) * scale).rounded()))
             config.showsCursor = false
             config.captureResolution = .best
             if let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) {
