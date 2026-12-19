@@ -17,7 +17,7 @@ jobs:
     runs-on: macos-15-intel
     env:
       APPLE_TEAM_ID: XP7EW6684X
-      KEYCHAIN_PATH: ${{ runner.temp }}/mShot-signing.keychain-db
+      KEYCHAIN_PATH: /tmp/mShot-signing.keychain-db
 
     steps:
       - name: Checkout
