@@ -265,31 +265,41 @@ final class UpdateChecker: ObservableObject {
             let zipFile = tempRoot.appendingPathComponent("update.zip")
             status = .downloading(version: release.version, tagName: release.tagName, progress: 0)
 
-            // GitHub Release 资源在部分网络下可能慢或中途超时：最多尝试 3 次
+            // 下载源：优先国内可访问的 gh-proxy.com，连接失败/超时自动回退 GitHub 直连；
+            // 每个源失败后立即切换，最多整体重试 3 轮。
+            let sources = Self.downloadSources(for: zipURL)
             var downloadError: Error?
-            for attempt in 1...3 {
-                do {
-                    let downloader = UpdateFileDownloader()
-                    try await downloader.download(from: zipURL, to: zipFile) { [weak self] progress in
-                        Task { @MainActor [weak self] in
-                            guard let self,
-                                  case .downloading(let v, let t, _) = self.status,
-                                  v == release.version else { return }
-                            self.status = .downloading(version: v, tagName: t, progress: progress)
+            var downloaded = false
+            outer: for attempt in 1...3 {
+                for (index, sourceURL) in sources.enumerated() {
+                    do {
+                        let timeout: TimeInterval = index == 0 ? 25 : 90
+                        log("download attempt \(attempt)/3 source=\(sourceURL.absoluteString) timeout=\(Int(timeout))s")
+                        status = .downloading(version: release.version, tagName: release.tagName, progress: 0)
+                        let downloader = UpdateFileDownloader()
+                        try await downloader.download(from: sourceURL, to: zipFile, timeout: timeout) { [weak self] progress in
+                            Task { @MainActor [weak self] in
+                                guard let self,
+                                      case .downloading(let v, let t, _) = self.status,
+                                      v == release.version else { return }
+                                self.status = .downloading(version: v, tagName: t, progress: progress)
+                            }
                         }
-                    }
-                    downloadError = nil
-                    break
-                } catch {
-                    downloadError = error
-                    log("download attempt \(attempt)/3 failed: \(error.localizedDescription)")
-                    if attempt < 3 {
-                        status = .downloading(version: release.version, tagName: release.tagName, progress: nil)
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        downloaded = true
+                        downloadError = nil
+                        break outer
+                    } catch {
+                        downloadError = error
+                        log("download attempt \(attempt)/3 source failed (\(sourceURL.absoluteString)): \(error.localizedDescription)")
+                        try? fm.removeItem(at: zipFile)
                     }
                 }
+                if attempt < 3 {
+                    status = .downloading(version: release.version, tagName: release.tagName, progress: nil)
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
             }
-            if let downloadError { throw downloadError }
+            if !downloaded { throw downloadError ?? UpdateError.message("下载更新失败。") }
 
             log("download finished \(release.tagName)")
             status = .verifying(version: release.version, tagName: release.tagName)
@@ -451,6 +461,16 @@ final class UpdateChecker: ObservableObject {
         try process.run()
     }
 
+    /// 自动更新下载源：优先 gh-proxy.com 加速，无法访问时回退 GitHub 原始地址
+    nonisolated static func downloadSources(for originalURL: URL) -> [URL] {
+        var result: [URL] = []
+        if let proxied = URL(string: "https://gh-proxy.com/" + originalURL.absoluteString) {
+            result.append(proxied)
+        }
+        result.append(originalURL)
+        return result
+    }
+
     private static func cleanupStaleUpdateArtifacts(in parent: URL) {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: parent,
@@ -606,18 +626,19 @@ private final class UpdateFileDownloader: NSObject, URLSessionDownloadDelegate, 
 
     func download(from url: URL,
                   to destination: URL,
+                  timeout: TimeInterval,
                   onProgress: @escaping @Sendable (Double?) -> Void) async throws {
         self.destinationURL = destination
         self.onProgress = onProgress
 
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForRequest = timeout
         config.timeoutIntervalForResource = 900
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         self.session = session
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 120
+        request.timeoutInterval = timeout
         request.setValue("mShot/\(UpdateChecker.currentVersion)", forHTTPHeaderField: "User-Agent")
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

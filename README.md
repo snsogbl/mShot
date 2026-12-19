@@ -66,6 +66,7 @@
 ### GitHub 版本更新检查与自动更新
 
 - GitHub 发布包启动后最多每天自动检查一次 GitHub Releases 最新版本；发现新版本会**自动下载更新包、校验代码签名与 Team ID、替换安装并重启应用**，不需要用户自己前往下载。
+- 自动更新下载优先使用 `https://gh-proxy.com/` 加速源，连接失败/超时后自动回退到 `https://github.com/` 原始 Release 地址。
 - 自动安装会等待当前截图 / 滚动长截图 / 录制操作结束后执行；同版本后台提示只出现一次。
 - 可在「设置 → 通用 → 版本与更新」查看当前版本、手动检查更新；检查结果、下载进度、安装状态与错误全部内联显示在设置页，不弹窗打断。
 - 自动替换前会再次校验：Bundle ID 与版本号匹配、代码签名有效、Team ID 为 `XP7EW6684X`（同一 Developer ID）；任何校验失败都会中止安装并在设置页显示原因。
@@ -186,7 +187,7 @@ Screenshot/
 ## 隐私与数据
 
 - 所有截图、OCR、自动打码与录制导出均在本地完成，不包含分析或追踪 SDK。
-- 唯一的网络请求是 GitHub 版本更新检查与自动更新：请求公开的 `api.github.com/repos/snsogbl/mShot/releases/latest` 获取最新版本号，并在有新版本时下载对应 Release 的 ZIP 资源；不上传任何本机数据。可在「设置 → 通用 → 版本与更新」关闭自动检查；App Store 版本不会发起该请求。
+- 唯一的网络请求是 GitHub 版本更新检查与自动更新：请求公开的 `api.github.com/repos/snsogbl/mShot/releases/latest` 获取最新版本号，并在有新版本时下载对应 Release 的 ZIP 资源；不上传任何本机数据。下载优先经过第三方 GitHub 加速代理 `gh-proxy.com`（会获知请求的 Release 文件地址与 IP），连接失败会回退 `github.com`；无论来自哪个源，安装前都会校验 Developer ID 签名与 Team ID。可在「设置 → 通用 → 版本与更新」关闭自动检查；App Store 版本不会发起该请求。
 - 自动更新过程的非敏感日志保存在 `~/Library/Application Support/mShot/update.log`（下载/重试/签名校验失败原因）和 `update-helper.log`（替换安装结果），不记录任何凭据或用户内容。
 - 设置保存在系统 `UserDefaults`；截图和导出文件保存到「设置 → 通用」中指定的目录（默认 `~/Pictures/Screenshots`）。
 - 录制中间文件保存在 `~/Library/Application Support/mShot/Recordings/`；成功导出后关闭编辑窗口会清理，未导出的旧临时目录会在后续打开编辑器时清理 7 天前的文件。
