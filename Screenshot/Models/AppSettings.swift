@@ -204,11 +204,22 @@ final class AppSettings: ObservableObject {
         if let data = defaults.data(forKey: Keys.hotkeys),
            let decoded = try? JSONDecoder().decode([HotkeyAction: Hotkey].self, from: data) {
             var merged = decoded
-            // 旧版默认区域截图快捷键 ⌥⇧A → 新版默认 ⌘1（用户自定义过的其它组合保持不变）
+            // 旧版默认区域截图快捷键 ⌥⇧A → 新版默认 ⌃1（用户自定义过的其它组合保持不变）
             if let region = merged[.region],
                region.keyCode == UInt32(kVK_ANSI_A),
                region.modifiers == UInt32(optionKey | shiftKey) {
                 merged[.region] = HotkeyAction.region.defaultHotkey
+            }
+            // 全局快捷键的 Command 修饰键统一迁移为 Control（如 ⌘1/⌘2/⌘3 → ⌃1/⌃2/⌃3）
+            for (action, hotkey) in merged {
+                if hotkey.modifiers & UInt32(cmdKey) != 0 {
+                    let newModifiers = (hotkey.modifiers & ~UInt32(cmdKey)) | UInt32(controlKey)
+                    merged[action] = Hotkey(
+                        keyCode: hotkey.keyCode,
+                        modifiers: newModifiers,
+                        display: Hotkey.displayString(keyCode: hotkey.keyCode, modifiers: newModifiers)
+                    )
+                }
             }
             for action in HotkeyAction.allCases where merged[action] == nil {
                 merged[action] = action.defaultHotkey

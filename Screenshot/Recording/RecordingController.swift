@@ -98,7 +98,7 @@ final class RecordingController: ObservableObject {
 
     // MARK: - 热键入口
 
-    /// 全局录制热键（⌘3）行为：
+    /// 全局录制热键（⌃3）行为：
     /// 空闲 → 进入录制选区；准备/倒计时 → 取消；录制/暂停 → 停止
     func handleRecordHotkey() {
         switch state {

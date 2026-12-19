@@ -51,9 +51,9 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// 默认快捷键：区域截图 ⌘1，钉图 ⌘2，区域录制 ⌘3
+    /// 默认快捷键：区域截图 ⌃1，钉图 ⌃2，区域录制 ⌃3
     var defaultHotkey: Hotkey {
-        let mods = UInt32(cmdKey)
+        let mods = UInt32(controlKey)
         let key: UInt32
         switch self {
         case .region: key = UInt32(kVK_ANSI_1)
