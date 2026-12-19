@@ -11,10 +11,13 @@ permissions:
 
 jobs:
   build:
-    name: Build & Package macOS App
+    name: Build, Sign, Notarize & Package macOS App
     # 使用 Intel 标准托管 runner，避开 macOS arm64 托管 runner 的排队限流；
     # Xcode 可在 x64 上交叉编译 arm64 + x86_64 通用二进制。
     runs-on: macos-15-intel
+    env:
+      APPLE_TEAM_ID: XP7EW6684X
+      KEYCHAIN_PATH: ${{ runner.temp }}/mShot-signing.keychain-db
 
     steps:
       - name: Checkout
@@ -35,7 +38,37 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Build (Release, Universal Binary)
+      - name: Import Developer ID certificate
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${MACOS_CERT_P12_BASE64:?Missing secret MACOS_CERT_P12_BASE64}"
+          : "${MACOS_CERT_PASSWORD:?Missing secret MACOS_CERT_PASSWORD}"
+
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+          CERT_PATH="$RUNNER_TEMP/mShot-DeveloperID.p12"
+          printf '%s' "$MACOS_CERT_P12_BASE64" | tr -d '\r\n ' | base64 -D > "$CERT_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "$MACOS_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | sed 's/"//g')
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+          if ! security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -q "Developer ID Application"; then
+            echo "::error::Imported p12 does not contain a valid Developer ID Application identity"
+            exit 1
+          fi
+
+      - name: Build (Release, Universal Binary, Developer ID signed)
         run: |
           set -o pipefail
           xcodebuild \
@@ -45,51 +78,108 @@ jobs:
             -derivedDataPath build \
             ARCHS="arm64 x86_64" \
             ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_IDENTITY="Developer ID Application" \
             CODE_SIGN_STYLE=Manual \
-            DEVELOPMENT_TEAM="" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+            ENABLE_HARDENED_RUNTIME=YES \
+            OTHER_CODE_SIGN_FLAGS="--timestamp" \
             build
           test -d build/Build/Products/Release/Screenshot.app
 
-      - name: Set version in Info.plist & re-sign (ad-hoc)
+      - name: Set version in Info.plist, rename & re-sign (Developer ID)
         env:
           VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
+          set -euo pipefail
           APP="build/Build/Products/Release/Screenshot.app"
-          PLIST="${APP}/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$PLIST"
-          codesign --force --deep --sign - "$APP"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          lipo -archs "${APP}/Contents/MacOS/Screenshot"
-
-          # Finder 显示的应用名来自 .app 文件名，Info.plist 的 CFBundleDisplayName 不会改变它。
-          # 复制/改名为「墨截.app」后再校验签名与通用架构。
           FINAL_APP="build/Build/Products/Release/墨截.app"
+          IDENTITY="Developer ID Application: bin yu (${APPLE_TEAM_ID})"
+
           rm -rf "$FINAL_APP"
           cp -R "$APP" "$FINAL_APP"
+          PLIST="${FINAL_APP}/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$PLIST"
+
+          # Info.plist 改动后重新用稳定的 Developer ID 身份签名（同一 Team + Bundle ID 保证 TCC 授权可沿用）
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" "$FINAL_APP"
           codesign --verify --deep --strict --verbose=2 "$FINAL_APP"
+
+          if codesign -d --entitlements :- "$FINAL_APP" 2>/dev/null | grep -q "get-task-allow"; then
+            echo "::error::Unexpected get-task-allow entitlement in release build"
+            exit 1
+          fi
+
+          codesign -dv --verbose=4 "$FINAL_APP" 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|Runtime Version|flags="
           lipo -archs "${FINAL_APP}/Contents/MacOS/Screenshot"
 
-      - name: Package (zip + dmg)
+      - name: Notarize & staple app
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${APPLE_ID:?Missing secret APPLE_ID}"
+          : "${APPLE_APP_SPECIFIC_PASSWORD:?Missing secret APPLE_APP_SPECIFIC_PASSWORD}"
+
+          APP="build/Build/Products/Release/墨截.app"
+          ZIP="$RUNNER_TEMP/mShot-notarize.zip"
+          rm -f "$ZIP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+          xcrun notarytool submit "$ZIP" \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl -a -vv --type execute "$APP"
+          rm -f "$ZIP"
+
+      - name: Package (zip + dmg) and notarize DMG
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
+          set -euo pipefail
           APP="build/Build/Products/Release/墨截.app"
+          IDENTITY="Developer ID Application: bin yu (${APPLE_TEAM_ID})"
+          DMG="dist/mShot-${VERSION}-universal.dmg"
+          ZIP="dist/mShot-${VERSION}-universal.zip"
+
+          rm -rf dist
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/mShot-${VERSION}-universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
           DMG_DIR="dist/dmg"
           mkdir -p "$DMG_DIR"
           cp -R "$APP" "$DMG_DIR/"
           ln -s /Applications "$DMG_DIR/Applications"
-          hdiutil create -volname "墨截" -srcfolder "$DMG_DIR" -ov -format UDZO \
-            "dist/mShot-${VERSION}-universal.dmg"
+          hdiutil create -volname "墨截" -srcfolder "$DMG_DIR" -ov -format UDZO "$DMG"
           rm -rf "$DMG_DIR"
+
+          codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+          xcrun notarytool submit "$DMG" \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+          spctl -a -vv -t open --context context:primary-signature "$DMG"
 
           (cd dist && shasum -a 256 *.zip *.dmg > SHA256SUMS.txt)
           ls -lh dist
+
+      - name: Cleanup temporary keychain
+        if: always()
+        run: security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
@@ -118,15 +208,12 @@ jobs:
             - `mShot-${{ steps.version.outputs.version }}-universal.zip`
             - `SHA256SUMS.txt`
 
-            ## 安装说明
+            ## 签名与安装
 
-            该构建使用 ad-hoc 签名，未经 Apple 公证。首次打开如提示"已损坏"或"无法验证开发者"，请执行：
+            该构建使用 Developer ID Application 签名、启用 Hardened Runtime，并已通过 Apple 公证（Notarization）且钉入公证票据，可直接下载打开，无需执行 `xattr -cr` 或绕过 Gatekeeper。
 
-            ```bash
-            xattr -cr /Applications/墨截.app
-            ```
-
-            或右键点击 App 选择"打开"。
+            - 若你之前安装的是旧版 ad-hoc 构建，首次升级到本版本时系统可能要求重新授权一次「屏幕录制」和「辅助功能」；
+            - 之后的版本只要继续覆盖安装到 `/Applications/墨截.app`，权限会保留，无需重复授权。
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/*.zip

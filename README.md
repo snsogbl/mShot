@@ -95,13 +95,10 @@
 - `mShot-<version>-universal.dmg`（推荐）
 - `mShot-<version>-universal.zip`
 
-GitHub 发布构建使用 ad-hoc 签名、未经 Apple 公证。首次打开若提示「已损坏」或「无法验证开发者」，请执行：
+自 `v1.0.4` 起，GitHub 发布构建使用 `Developer ID Application` 签名、启用 Hardened Runtime，并通过 Apple 公证且钉入票据，可直接双击打开，无需执行 `xattr -cr` 或绕过 Gatekeeper。
 
-```bash
-xattr -cr /Applications/墨截.app
-```
-
-或右键点击 App 选择「打开」。
+- 旧版（`v1.0.3` 及更早，ad-hoc 签名）首次升级到签名版时需要重新授权一次「屏幕录制」和「辅助功能」；
+- 之后的版本只要保持覆盖安装到 `/Applications/墨截.app`，系统权限会沿用，不需要每次更新重新授权。
 
 ### 默认快捷键
 
@@ -142,7 +139,7 @@ xcodebuild \
   build
 ```
 
-如本机没有配置 Developer ID 证书，可使用 ad-hoc 签名构建与 GitHub Actions 相同的包：
+如本机没有配置 Developer ID 证书，可临时使用 ad-hoc 签名构建（仅用于开发调试；官方 GitHub Release 由 Actions 使用 Developer ID + 公证流程签名）：
 
 ```bash
 xcodebuild \
