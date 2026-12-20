@@ -1052,18 +1052,19 @@ final class SelectionSession: ObservableObject {
         }
         imagePoint = inlineClampToImage(imagePoint)
 
-        // 双击截图区：复制并完成（双击文字仍进入文字编辑）
+        // 双击文字进入文字编辑；空白处双击复制并完成（绘制工具激活时继续按当前工具处理）
         if clickCount >= 2 {
-            if store.activeTool == .pointer,
-               let hit = store.hitTest(at: imagePoint, tolerance: inlineTolerance(viewPoints: 4)),
+            if let hit = store.hitTestForToolSelection(at: imagePoint, tolerance: inlineTolerance(viewPoints: 9)),
                let ann = store.annotation(with: hit), ann.kind == .text {
                 store.select(hit)
                 store.beginTextEditing(hit)
                 notifyChange()
                 return
             }
-            inlineOnCopy?()
-            return
+            if store.activeTool == .pointer {
+                inlineOnCopy?()
+                return
+            }
         }
 
         switch store.activeTool {
@@ -1099,6 +1100,33 @@ final class SelectionSession: ObservableObject {
             notifyChange()
 
         case .annotation(let kind):
+            let hitTolerance = inlineTolerance(viewPoints: 9)
+
+            // 1) 已选中标注的手柄：绘制工具保持激活时也能直接缩放
+            if let (id, handle) = store.hitHandle(at: imagePoint, tolerance: hitTolerance),
+               let initial = store.annotation(with: id) {
+                store.select(id)
+                store.beginMutation()
+                inlineDragState = .resizing(id: id, initial: initial, handle: handle, startPoint: imagePoint)
+                notifyChange()
+                return
+            }
+
+            // 2) 点中已有标注：保持当前工具不变，直接选中/拖动/删除
+            if let hit = store.hitTestForToolSelection(at: imagePoint, tolerance: hitTolerance),
+               let initial = store.annotation(with: hit) {
+                store.select(hit)
+                if initial.kind == .textWatermark || initial.kind == .imageWatermark {
+                    notifyChange()
+                    return
+                }
+                store.beginMutation()
+                inlineDragState = .moving(id: hit, initial: initial, startPoint: imagePoint)
+                notifyChange()
+                return
+            }
+
+            // 3) 空白处：按当前激活工具创建新标注
             switch kind {
             case .text, .number, .textWatermark:
                 store.createClickAnnotation(kind: kind, at: imagePoint)

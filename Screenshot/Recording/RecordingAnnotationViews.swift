@@ -63,7 +63,7 @@ struct RecordingTopBarView: View {
 
                 if controller.audioSource != .none {
                     Divider().frame(height: 18)
-                    Image(systemName: controller.audioSource == .microphone ? "mic.fill" : "speaker.wave.2.fill")
+                    Image(systemName: controller.audioSource.filledSymbolName)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .inlineHelp(controller.audioSource.title)

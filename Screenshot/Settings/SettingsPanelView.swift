@@ -571,10 +571,34 @@ struct SettingsPanelView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 170)
+                    .frame(width: 190)
                     .controlSize(.small)
                 }
-                Text("默认不录音频；可在录制选区 HUD 中临时切换，录制中控制条会显示当前音频状态。系统声音仅捕获本应用之外正在播放的声音，麦克风首次使用需授权。GIF 不包含音频。")
+                if settings.recordingAudioSource.usesMicrophone {
+                    SettingRowLabel(title: "麦克风音量") {
+                        HStack(spacing: 8) {
+                            Slider(value: $settings.recordingMicrophoneVolume, in: 0...4, step: 0.05)
+                                .frame(width: 130)
+                            Text("\(Int((settings.recordingMicrophoneVolume * 100).rounded()))%")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                    }
+                }
+                if settings.recordingAudioSource.usesSystemAudio {
+                    SettingRowLabel(title: "系统声音音量") {
+                        HStack(spacing: 8) {
+                            Slider(value: $settings.recordingSystemAudioVolume, in: 0...2, step: 0.05)
+                                .frame(width: 130)
+                            Text("\(Int((settings.recordingSystemAudioVolume * 100).rounded()))%")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                    }
+                }
+                Text("默认不录音频；可在录制选区 HUD 中临时切换。选择「麦克风 + 系统声音」会同时采集并混合人声与外部播放的声音；系统声音是应用数字输出，通常明显大于经过空气衰减的麦克风，可降低系统声音或提高麦克风音量来平衡。系统声音仅捕获本应用之外正在播放的声音，麦克风首次使用需授权。GIF 不包含音频。")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

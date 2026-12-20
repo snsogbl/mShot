@@ -72,7 +72,7 @@ enum AnnotationKind: String, CaseIterable, Identifiable, Hashable, Codable {
         case .filledRectangle: return "拖拽绘制实心矩形（Shift 正方形）"
         case .ellipse: return "拖拽绘制圆形/椭圆（Shift 正圆）"
         case .line: return "拖拽绘制直线（Shift 约束 45°）"
-        case .number: return "点击放置自动递增序号，可拖动位置"
+        case .number: return "点击放置自动递增序号，可拖动位置；选中后可填写编号图注"
         case .text: return "点击画布输入文字"
         case .pen: return "按住拖拽自由绘制"
         case .magnifier: return "拖拽绘制放大镜（显示局部放大）"
@@ -203,6 +203,8 @@ struct Annotation: Identifiable, Equatable, Codable {
     var imageData: Data? = nil
     /// 序号数字
     var number: Int? = nil
+    /// 序号说明（导出时按序号汇总到截图右下角；仅 .number 使用）
+    var numberNote: String? = nil
     /// 水印是否平铺（从左下向右上的斜向重复）
     var isTiled: Bool = false
 

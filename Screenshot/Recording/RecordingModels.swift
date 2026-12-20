@@ -41,19 +41,29 @@ enum RecordingExportFormat: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 录屏音频来源（v1 三选一，默认不录音频）
+/// 录屏音频来源（默认不录音频；支持麦克风与系统声音同时采集混合）
 enum RecordingAudioSource: String, Codable, CaseIterable, Identifiable {
     case none
     case microphone
     case systemAudio
+    case microphoneAndSystemAudio
 
     var id: String { rawValue }
+
+    var usesMicrophone: Bool {
+        self == .microphone || self == .microphoneAndSystemAudio
+    }
+
+    var usesSystemAudio: Bool {
+        self == .systemAudio || self == .microphoneAndSystemAudio
+    }
 
     var title: String {
         switch self {
         case .none: return "不录音频"
         case .microphone: return "麦克风"
         case .systemAudio: return "系统声音（应用内）"
+        case .microphoneAndSystemAudio: return "麦克风 + 系统声音"
         }
     }
 
@@ -62,6 +72,25 @@ enum RecordingAudioSource: String, Codable, CaseIterable, Identifiable {
         case .none: return "无音频"
         case .microphone: return "麦克风"
         case .systemAudio: return "系统声音"
+        case .microphoneAndSystemAudio: return "麦克风+系统声音"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .none: return "speaker.slash"
+        case .microphone: return "mic"
+        case .systemAudio: return "speaker.wave.2"
+        case .microphoneAndSystemAudio: return "waveform"
+        }
+    }
+
+    var filledSymbolName: String {
+        switch self {
+        case .none: return "speaker.slash.fill"
+        case .microphone: return "mic.fill"
+        case .systemAudio: return "speaker.wave.2.fill"
+        case .microphoneAndSystemAudio: return "waveform"
         }
     }
 }

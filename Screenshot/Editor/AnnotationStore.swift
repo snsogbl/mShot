@@ -47,6 +47,8 @@ final class AnnotationStore: ObservableObject {
     @Published var currentMagnifierZoom: CGFloat
     @Published var zoom: CGFloat = 1.0
     @Published var editingTextID: UUID?
+    /// 刚创建的序号标记 id：用于让内联样式栏自动聚焦其「编号图注」输入框
+    @Published var numberNoteFocusID: UUID?
     @Published private(set) var canUndo: Bool = false
     @Published private(set) var canRedo: Bool = false
     /// 请求画布重新适配窗口（工具栏"适应窗口"按钮）
@@ -214,6 +216,7 @@ final class AnnotationStore: ObservableObject {
         if editingTextID != nil, editingTextID != id {
             finishTextEditing()
         }
+        numberNoteFocusID = nil
         selectedID = id
         if let ann = selectedAnnotation {
             syncCurrentStyle(from: ann)
@@ -322,6 +325,68 @@ final class AnnotationStore: ObservableObject {
         return nil
     }
 
+    /// 工具激活时点击已有标注的命中测试：只认实际可见/可交互区域，避免大矩形内部抢走点击。
+    func hitTestForToolSelection(at point: CGPoint, tolerance: CGFloat) -> UUID? {
+        let tol = max(1, tolerance)
+        // 马赛克工具激活时跳过已有马赛克：允许在同一片区域反复涂抹叠加，
+        // 而不是点中旧马赛克后变成选中/拖动。需要选中/移动马赛克时切到「选择」工具。
+        let skippingMosaic = activeTool == .annotation(.mosaic)
+        for ann in annotations.reversed() {
+            if skippingMosaic, ann.kind == .mosaic { continue }
+            let lw = max(1, ann.lineWidth * imageScale)
+            switch ann.kind {
+            case .line, .arrow:
+                let limit = max(lw / 2 + tol * 0.5, tol)
+                if distanceToSegment(point, ann.start, ann.end) <= limit { return ann.id }
+            case .pen:
+                let limit = max(lw / 2 + tol * 0.5, tol)
+                if ann.points.count == 1 {
+                    if hypot(point.x - ann.points[0].x, point.y - ann.points[0].y) <= limit { return ann.id }
+                } else if ann.points.count > 1 {
+                    for i in 1..<ann.points.count {
+                        if distanceToSegment(point, ann.points[i - 1], ann.points[i]) <= limit { return ann.id }
+                    }
+                }
+            case .rectangle:
+                if hitsRectBorder(point, rect: ann.rect, slack: tol + lw / 2) { return ann.id }
+            case .ellipse:
+                if hitsEllipseBorder(point, rect: ann.rect, slack: tol + lw / 2) { return ann.id }
+            case .spotlight:
+                if hitsRectBorder(point, rect: ann.rect, slack: tol + 1) { return ann.id }
+            case .magnifier:
+                if hitsEllipseBorder(point, rect: ann.rect, slack: tol + lw / 2) { return ann.id }
+            case .filledRectangle, .mosaic:
+                if ann.rect.insetBy(dx: -tol, dy: -tol).contains(point) { return ann.id }
+            default:
+                let pad = max(tol, 2) + (ann.kind == .number ? 0 : 2)
+                if ann.bounds.insetBy(dx: -pad, dy: -pad).contains(point) { return ann.id }
+            }
+        }
+        return nil
+    }
+
+    private func hitsRectBorder(_ point: CGPoint, rect: CGRect, slack: CGFloat) -> Bool {
+        guard rect.width > 0, rect.height > 0 else { return false }
+        let outer = rect.insetBy(dx: -slack, dy: -slack)
+        guard outer.contains(point) else { return false }
+        let inner = rect.insetBy(dx: slack, dy: slack)
+        if inner.width <= 0 || inner.height <= 0 { return true }
+        return !inner.contains(point)
+    }
+
+    private func hitsEllipseBorder(_ point: CGPoint, rect: CGRect, slack: CGFloat) -> Bool {
+        let rx = rect.width / 2, ry = rect.height / 2
+        guard rx > 0, ry > 0 else { return false }
+        let dx = point.x - rect.midX, dy = point.y - rect.midY
+        let outerRX = rx + slack, outerRY = ry + slack
+        let outer = (dx * dx) / (outerRX * outerRX) + (dy * dy) / (outerRY * outerRY) <= 1
+        guard outer else { return false }
+        let innerRX = rx - slack, innerRY = ry - slack
+        if innerRX <= 0 || innerRY <= 0 { return true }
+        let inner = (dx * dx) / (innerRX * innerRX) + (dy * dy) / (innerRY * innerRY) <= 1
+        return !inner
+    }
+
     /// 命中标注（从最上层往下找）
     func hitTest(at point: CGPoint, tolerance: CGFloat) -> UUID? {
         for ann in annotations.reversed() {
@@ -405,6 +470,7 @@ final class AnnotationStore: ObservableObject {
     /// 新增标注：默认保持当前工具不切换到指针（方便连续绘制同一类标注），也不自动选中
     func addAnnotation(_ ann: Annotation, select: Bool = false, switchToPointerTool: Bool = false) {
         prepareChange()
+        numberNoteFocusID = nil
         var newValue = annotations
         newValue.append(ann)
         replaceAnnotations(newValue)
@@ -431,7 +497,9 @@ final class AnnotationStore: ObservableObject {
             ann.number = nextNumber()
             ann.rect = CGRect(x: point.x - d / 2, y: point.y - d / 2, width: d, height: d)
             clampInsideImage(&ann)
-            addAnnotation(ann)
+            // 自动选中刚放置的序号，方便直接在样式栏/右侧面板填写「编号图注」
+            addAnnotation(ann, select: true)
+            numberNoteFocusID = ann.id
             return ann.id
 
         case .text:
@@ -701,6 +769,21 @@ final class AnnotationStore: ObservableObject {
         guard let id = selectedID, let idx = index(of: id), annotations[idx].kind == .magnifier else { return }
         guard annotations[idx].magnifierZoom != clamped else { return }
         updateWithUndo { arr in arr[idx].magnifierZoom = clamped }
+    }
+
+    /// 设置选中序号标记的说明文字（编号图注），导出时按序号汇总到截图右下角
+    func applyNumberNote(_ note: String) {
+        guard let id = selectedID, let idx = index(of: id), annotations[idx].kind == .number else { return }
+        let normalized = note
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let limited = String(normalized.prefix(120))
+        let value: String? = limited.isEmpty ? nil : limited
+        guard (annotations[idx].numberNote ?? "") != (value ?? "") else { return }
+        updateWithUndo { arr in
+            arr[idx].numberNote = value
+        }
+        if numberNoteFocusID == id { numberNoteFocusID = nil }
     }
 
     func applyText(_ text: String) {

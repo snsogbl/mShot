@@ -52,6 +52,150 @@ enum AnnotationRenderer {
             draw(annotation: ann, in: ctx, baseImage: baseImage,
                  imageWidth: imageWidth, imageHeight: imageHeight, imageScale: imageScale)
         }
+        drawNumberLegend(annotations: annotations,
+                         imageWidth: imageWidth,
+                         imageHeight: imageHeight,
+                         imageScale: imageScale,
+                         in: ctx)
+    }
+
+    // MARK: - 编号图注（右下角序号说明列表）
+
+    private static func drawNumberLegend(annotations: [Annotation],
+                                         imageWidth: CGFloat,
+                                         imageHeight: CGFloat,
+                                         imageScale: CGFloat,
+                                         in ctx: CGContext) {
+        struct Entry {
+            let number: Int
+            let note: String
+        }
+        let entries: [Entry] = annotations.compactMap { ann in
+            guard ann.kind == .number else { return nil }
+            let note = (ann.numberNote ?? "")
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !note.isEmpty else { return nil }
+            return Entry(number: ann.number ?? 1, note: note)
+        }.sorted { $0.number < $1.number }
+        guard !entries.isEmpty, imageWidth > 40, imageHeight > 40 else { return }
+
+        let fontPx = max(11 * imageScale, imageWidth * 0.011)
+        let margin = max(16 * imageScale, imageWidth * 0.015)
+        let pad = max(8 * imageScale, fontPx * 0.65)
+        let rowGap = fontPx * 0.5
+        let numberGap = fontPx * 0.5
+        let corner = min(pad * 0.7, 10 * imageScale)
+        let maxCardWidth = max(fontPx * 8, min(imageWidth * 0.46, imageWidth - margin * 2))
+
+        let textFont = CTFontCreateUIFontForLanguage(.system, fontPx, nil)
+            ?? CTFontCreateWithName("Helvetica" as CFString, fontPx, nil)
+        let numberFont = CTFontCreateUIFontForLanguage(.emphasizedSystem, fontPx, nil)
+            ?? CTFontCreateWithName("Helvetica-Bold" as CFString, fontPx, nil)
+        let textColor = NSColor.white.withAlphaComponent(0.95)
+        let numberColor = NSColor.white
+
+        let numberColumnWidth = entries
+            .map { lineTypographicWidth(makeAttributedLine("\($0.number).", font: numberFont, color: numberColor)) }
+            .max() ?? fontPx
+        let textMaxWidth = max(fontPx * 4, maxCardWidth - pad * 2 - numberColumnWidth - numberGap)
+
+        let textAscent = CTFontGetAscent(textFont)
+        let textDescent = CTFontGetDescent(textFont)
+        let textLeading = CTFontGetLeading(textFont)
+        let lineAdvance = ceil(textAscent + textDescent + textLeading + fontPx * 0.22)
+        let numberAscent = CTFontGetAscent(numberFont)
+        let numberDescent = CTFontGetDescent(numberFont)
+
+        struct Row {
+            let numberLine: CTLine
+            let lines: [CTLine]
+            let textWidth: CGFloat
+            let height: CGFloat
+        }
+        var rows: [Row] = []
+        for entry in entries {
+            let numberLine = makeAttributedLine("\(entry.number).", font: numberFont, color: numberColor)
+            let attrs: [NSAttributedString.Key: Any] = [
+                NSAttributedString.Key(kCTFontAttributeName as String): textFont,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): textColor.cgColor
+            ]
+            let attributed = NSAttributedString(string: entry.note, attributes: attrs)
+            let typesetter = CTTypesetterCreateWithAttributedString(attributed)
+            let nsText = entry.note as NSString
+            var lines: [CTLine] = []
+            var start = 0
+            while start < nsText.length {
+                var count = CTTypesetterSuggestLineBreak(typesetter, start, Double(textMaxWidth))
+                if count <= 0 { count = 1 }
+                let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
+                lines.append(line)
+                start += count
+            }
+            if lines.isEmpty {
+                lines = [makeAttributedLine(entry.note, font: textFont, color: textColor)]
+            }
+            let maxLineWidth = lines.map { lineTypographicWidth($0) }.max() ?? 0
+            let rowLinesHeight = CGFloat(lines.count) * lineAdvance
+            let numberHeight = ceil(numberAscent + numberDescent)
+            rows.append(Row(numberLine: numberLine,
+                            lines: lines,
+                            textWidth: maxLineWidth,
+                            height: max(rowLinesHeight, numberHeight)))
+        }
+
+        let maxTextWidth = rows.map { $0.textWidth }.max() ?? 0
+        let cardWidth = ceil(min(maxCardWidth, pad * 2 + numberColumnWidth + numberGap + maxTextWidth))
+        let contentHeight = rows.reduce(CGFloat(0)) { $0 + $1.height } + rowGap * CGFloat(max(0, rows.count - 1))
+        let cardHeight = ceil(pad * 2 + contentHeight)
+        guard cardWidth > 0, cardHeight > 0 else { return }
+
+        let cardX = imageWidth - margin - cardWidth
+        let cardY = imageHeight - margin - cardHeight
+        let cardRect = CGRect(x: cardX, y: cardY, width: cardWidth, height: cardHeight)
+        let cardPath = CGPath(roundedRect: cardRect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: fontPx * 0.12),
+                      blur: fontPx * 0.5,
+                      color: NSColor.black.withAlphaComponent(0.32).cgColor)
+        ctx.addPath(cardPath)
+        ctx.setFillColor(NSColor(calibratedWhite: 0.06, alpha: 0.82).cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.addPath(cardPath)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.18).cgColor)
+        ctx.setLineWidth(max(1, 0.8 * imageScale))
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        var cursorY = cardY + pad
+        let numberX = cardX + pad
+        let textX = numberX + numberColumnWidth + numberGap
+        for row in rows {
+            drawLine(row.numberLine, atTopLeft: CGPoint(x: numberX, y: cursorY), ascent: numberAscent, in: ctx)
+            var lineY = cursorY
+            for line in row.lines {
+                drawLine(line, atTopLeft: CGPoint(x: textX, y: lineY), ascent: textAscent, in: ctx)
+                lineY += lineAdvance
+            }
+            cursorY += row.height + rowGap
+        }
+    }
+
+    private static func makeAttributedLine(_ text: String, font: CTFont, color: NSColor) -> CTLine {
+        let attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]
+        return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+    }
+
+    private static func lineTypographicWidth(_ line: CTLine) -> CGFloat {
+        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+        return ceil(CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading)))
     }
 
     /// 所有聚光灯区域共同保持明亮，其余区域统一变暗（支持重叠的聚光灯区域）

@@ -292,6 +292,24 @@ struct AnnotationEditorView: View {
                 }
             }
 
+            if let sel = selected, sel.kind == .number {
+                Divider().overlay(Color.white.opacity(0.12))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("编号图注")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    InspectorTextEditor(text: sel.numberNote ?? "",
+                                        placeholder: "输入编号图注（最多 120 字）") { newNote in
+                        store.applyNumberNote(newNote)
+                    }
+                    .id(sel.id)
+                    Text("导出时按序号从小到大，显示在截图右下角，每个序号一行")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             if showWatermarkOpacity {
                 StyleSlider(title: "水印透明度",
                             valueText: "\(Int((store.currentWatermarkOpacity * 100).rounded()))%",
@@ -585,13 +603,14 @@ private struct StyleSlider: View {
 
 private struct InspectorTextEditor: View {
     let text: String
+    var placeholder: String = "输入文字…"
     let onSubmit: (String) -> Void
 
     @State private var draft: String = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("输入文字…", text: $draft)
+        TextField(placeholder, text: $draft)
             .textFieldStyle(.roundedBorder)
             .font(.system(size: 12))
             .focused($focused)

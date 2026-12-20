@@ -11,6 +11,8 @@ struct SelectionHUDView: View {
     @ObservedObject var session: SelectionSession
     @ObservedObject private var recorder = RecordingController.shared
     @ObservedObject private var permissions = PermissionManager.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @State private var showAudioVolume = false
 
     private var isRecordMode: Bool { session.mode == .record }
 
@@ -69,9 +71,23 @@ struct SelectionHUDView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 140)
+                    .frame(width: 158)
                     .controlSize(.small)
-                    .help("录制音频来源（默认不录音频）")
+                    .help("录制音频来源（默认不录音频；麦克风 + 系统声音可同时采集并混合）")
+                    if recorder.audioSource.usesMicrophone || recorder.audioSource.usesSystemAudio {
+                        Button {
+                            showAudioVolume.toggle()
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 11.5))
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .help("调整麦克风 / 系统声音音量")
+                        .popover(isPresented: $showAudioVolume, arrowEdge: .bottom) {
+                            audioVolumePopover
+                        }
+                    }
                 }
 
                 Spacer(minLength: 6)
@@ -145,10 +161,46 @@ struct SelectionHUDView: View {
     }
 
     private var audioSymbol: String {
-        switch recorder.audioSource {
-        case .none: return "speaker.slash"
-        case .microphone: return "mic"
-        case .systemAudio: return "speaker.wave.2"
+        recorder.audioSource.symbolName
+    }
+
+    @ViewBuilder
+    private var audioVolumePopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("录制音量")
+                .font(.system(size: 12, weight: .semibold))
+            if recorder.audioSource.usesMicrophone {
+                audioVolumeRow(title: "麦克风",
+                               value: $settings.recordingMicrophoneVolume,
+                               range: 0...4)
+            }
+            if recorder.audioSource.usesSystemAudio {
+                audioVolumeRow(title: "系统声音",
+                               value: $settings.recordingSystemAudioVolume,
+                               range: 0...2)
+            }
+            Text("100% 为原始采集音量。系统声音是应用数字输出，通常比经过空气衰减的麦克风响很多；可降低系统声音或提高麦克风音量来平衡。")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 238, alignment: .leading)
+        }
+        .padding(12)
+    }
+
+    private func audioVolumeRow(title: String,
+                                value: Binding<Double>,
+                                range: ClosedRange<Double>) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 11.5))
+                .frame(width: 58, alignment: .leading)
+            Slider(value: value, in: range, step: 0.05)
+                .frame(width: 124)
+            Text("\(Int((value.wrappedValue * 100).rounded()))%")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 42, alignment: .trailing)
         }
     }
 

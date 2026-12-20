@@ -146,7 +146,17 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         guard let store = session.annotationStore else { return }
         switch store.activeTool {
         case .annotation:
-            NSCursor.crosshair.set()
+            guard let img = session.inlineImagePoint(fromAppKit: globalPoint) else {
+                NSCursor.arrow.set()
+                return
+            }
+            if store.hitHandle(at: img, tolerance: session.inlineTolerance(viewPoints: 9)) != nil {
+                NSCursor.crosshair.set()
+            } else if store.hitTestForToolSelection(at: img, tolerance: session.inlineTolerance(viewPoints: 9)) != nil {
+                NSCursor.openHand.set()
+            } else {
+                NSCursor.crosshair.set()
+            }
         case .pointer:
             if let rect = session.selectionRect,
                session.selectionHandleHit(at: globalPoint, rect: rect) != nil {
@@ -379,7 +389,7 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
                                         imageHeight: imgRect.height,
                                         imageScale: store.imageScale)
             }
-            if store.activeTool == .pointer, store.editingTextID == nil,
+            if store.editingTextID == nil,
                let ann = store.selectedAnnotation,
                ann.kind != .textWatermark, ann.kind != .imageWatermark {
                 drawInlineSelection(for: ann, store: store, sx: sx, sy: sy, in: ctx)

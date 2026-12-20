@@ -146,8 +146,8 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                                     imageScale: store.imageScale)
         }
 
-        // 选中框与手柄
-        if store.activeTool == .pointer, store.editingTextID == nil,
+        // 选中框与手柄（绘制工具保持激活时，选中已有标注也显示手柄）
+        if store.editingTextID == nil,
            let ann = store.selectedAnnotation,
            ann.kind != .textWatermark, ann.kind != .imageWatermark {
             drawSelection(for: ann, zoom: zoom, in: ctx)
@@ -235,9 +235,43 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             needsDisplay = true
 
         case .annotation(let kind):
+            let clampedPoint = clampToImage(p)
+            let hitTolerance = max(4, 9 / zoom)
+
+            // 1) 已选中标注的手柄：绘制工具保持激活时也能直接缩放
+            if let (id, handle) = store.hitHandle(at: clampedPoint, tolerance: hitTolerance),
+               let initial = store.annotation(with: id) {
+                store.select(id)
+                store.beginMutation()
+                dragState = .resizing(id: id, initial: initial, handle: handle, startPoint: clampedPoint)
+                needsDisplay = true
+                return
+            }
+
+            // 2) 点中已有标注：保持当前工具不变，直接选中/拖动/删除；双击文字直接编辑
+            if let hit = store.hitTestForToolSelection(at: clampedPoint, tolerance: hitTolerance),
+               let initial = store.annotation(with: hit) {
+                store.select(hit)
+                if event.clickCount >= 2, initial.kind == .text {
+                    store.beginTextEditing(hit)
+                    syncTextEditor()
+                    needsDisplay = true
+                    return
+                }
+                if initial.kind == .textWatermark || initial.kind == .imageWatermark {
+                    needsDisplay = true
+                    return
+                }
+                store.beginMutation()
+                dragState = .moving(id: hit, initial: initial, startPoint: clampedPoint)
+                needsDisplay = true
+                return
+            }
+
+            // 3) 空白处：按当前激活工具创建新标注
             switch kind {
             case .text, .number, .textWatermark:
-                store.createClickAnnotation(kind: kind, at: clampToImage(p))
+                store.createClickAnnotation(kind: kind, at: clampedPoint)
                 if kind == .text {
                     syncTextEditor()
                 }
@@ -246,9 +280,9 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 // 图片水印通过工具栏按钮触发（打开选择图片面板），不在此处理
                 break
             default:
-                let draft = store.makeDraft(kind: kind, at: clampToImage(p))
+                let draft = store.makeDraft(kind: kind, at: clampedPoint)
                 draftAnnotation = draft
-                dragState = .drawing(draft: draft, start: clampToImage(p))
+                dragState = .drawing(draft: draft, start: clampedPoint)
                 needsDisplay = true
             }
         }
@@ -549,7 +583,13 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         let zoom = max(store.zoom, 0.0001)
         switch store.activeTool {
         case .annotation:
-            NSCursor.crosshair.set()
+            if store.hitHandle(at: p, tolerance: max(4, 9 / zoom)) != nil {
+                NSCursor.crosshair.set()
+            } else if store.hitTestForToolSelection(at: p, tolerance: max(4, 9 / zoom)) != nil {
+                NSCursor.openHand.set()
+            } else {
+                NSCursor.crosshair.set()
+            }
         case .pointer:
             if store.hitHandle(at: p, tolerance: max(4, 9 / zoom)) != nil {
                 NSCursor.crosshair.set()

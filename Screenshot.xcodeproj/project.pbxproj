@@ -17,6 +17,7 @@
 		AA0000000000000000000017 /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000016 /* HotkeyManager.swift */; };
 		AA0000000000000000000019 /* ImageExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* ImageExporter.swift */; };
 		AA0000000000000000000021 /* PermissionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000020 /* PermissionManager.swift */; };
+		AR0000000000000000000002 /* DockPresenceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AR0000000000000000000001 /* DockPresenceManager.swift */; };
 		AA0000000000000000000023 /* ToastPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000022 /* ToastPresenter.swift */; };
 		AA0000000000000000000025 /* CaptureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000024 /* CaptureEngine.swift */; };
 		AA0000000000000000000027 /* ScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000026 /* ScreenGeometry.swift */; };
@@ -48,6 +49,7 @@
 		AJ0000000000000000000002 /* RecordingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000001 /* RecordingModels.swift */; };
 		AJ0000000000000000000004 /* InputEventMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000003 /* InputEventMonitor.swift */; };
 		AJ0000000000000000000006 /* ScreenStreamRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000005 /* ScreenStreamRecorder.swift */; };
+		AQ0000000000000000000002 /* RecordingAudioMixer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AQ0000000000000000000001 /* RecordingAudioMixer.swift */; };
 		AJ0000000000000000000008 /* RecordingOverlayRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000007 /* RecordingOverlayRenderer.swift */; };
 		AJ000000000000000000000A /* RecordingExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ0000000000000000000009 /* RecordingExporter.swift */; };
 		AJ000000000000000000000C /* RecordingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AJ000000000000000000000B /* RecordingController.swift */; };
@@ -71,6 +73,7 @@
 		AA0000000000000000000016 /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
 		AA0000000000000000000018 /* ImageExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageExporter.swift; sourceTree = "<group>"; };
 		AA0000000000000000000020 /* PermissionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionManager.swift; sourceTree = "<group>"; };
+		AR0000000000000000000001 /* DockPresenceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockPresenceManager.swift; sourceTree = "<group>"; };
 		AA0000000000000000000022 /* ToastPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastPresenter.swift; sourceTree = "<group>"; };
 		AA0000000000000000000024 /* CaptureEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureEngine.swift; sourceTree = "<group>"; };
 		AA0000000000000000000026 /* ScreenGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenGeometry.swift; sourceTree = "<group>"; };
@@ -104,6 +107,7 @@
 		AJ0000000000000000000001 /* RecordingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingModels.swift; sourceTree = "<group>"; };
 		AJ0000000000000000000003 /* InputEventMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputEventMonitor.swift; sourceTree = "<group>"; };
 		AJ0000000000000000000005 /* ScreenStreamRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenStreamRecorder.swift; sourceTree = "<group>"; };
+		AQ0000000000000000000001 /* RecordingAudioMixer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAudioMixer.swift; sourceTree = "<group>"; };
 		AJ0000000000000000000007 /* RecordingOverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingOverlayRenderer.swift; sourceTree = "<group>"; };
 		AJ0000000000000000000009 /* RecordingExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingExporter.swift; sourceTree = "<group>"; };
 		AJ000000000000000000000B /* RecordingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingController.swift; sourceTree = "<group>"; };
@@ -133,6 +137,7 @@
 				AA0000000000000000000002 /* AppCoordinator.swift */,
 				AA0000000000000000000004 /* AppDelegate.swift */,
 				AA0000000000000000000006 /* ScreenshotApp.swift */,
+				AR0000000000000000000001 /* DockPresenceManager.swift */,
 			);
 			path = "Screenshot/App";
 			sourceTree = "<group>";
@@ -254,6 +259,7 @@
 				AJ0000000000000000000001 /* RecordingModels.swift */,
 				AJ0000000000000000000003 /* InputEventMonitor.swift */,
 				AJ0000000000000000000005 /* ScreenStreamRecorder.swift */,
+				AQ0000000000000000000001 /* RecordingAudioMixer.swift */,
 				AJ0000000000000000000007 /* RecordingOverlayRenderer.swift */,
 				AJ0000000000000000000009 /* RecordingExporter.swift */,
 				AJ000000000000000000000B /* RecordingController.swift */,
@@ -353,6 +359,7 @@
 				AA0000000000000000000017 /* HotkeyManager.swift in Sources */,
 				AA0000000000000000000019 /* ImageExporter.swift in Sources */,
 				AA0000000000000000000021 /* PermissionManager.swift in Sources */,
+				AR0000000000000000000002 /* DockPresenceManager.swift in Sources */,
 				AA0000000000000000000023 /* ToastPresenter.swift in Sources */,
 				AA0000000000000000000025 /* CaptureEngine.swift in Sources */,
 				AA0000000000000000000027 /* ScreenGeometry.swift in Sources */,
@@ -378,6 +385,7 @@
 				AJ0000000000000000000002 /* RecordingModels.swift in Sources */,
 				AJ0000000000000000000004 /* InputEventMonitor.swift in Sources */,
 				AJ0000000000000000000006 /* ScreenStreamRecorder.swift in Sources */,
+				AQ0000000000000000000002 /* RecordingAudioMixer.swift in Sources */,
 				AJ0000000000000000000008 /* RecordingOverlayRenderer.swift in Sources */,
 				AJ000000000000000000000A /* RecordingExporter.swift in Sources */,
 				AJ000000000000000000000C /* RecordingController.swift in Sources */,

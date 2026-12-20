@@ -74,6 +74,12 @@ final class RecordingClock {
 
     /// 把 host 时间换算为媒体时间；若该事件发生在暂停期间则返回 nil
     func convert(host: Double) -> Double? {
+        guard let media = convertUnclamped(host: host) else { return nil }
+        return max(0, media)
+    }
+
+    /// 同 convert，但不把录制开始前的负值截断为 0（供音频按采样点精确对齐/裁剪）
+    func convertUnclamped(host: Double) -> Double? {
         lock.lock()
         defer { lock.unlock() }
         guard let startHost else { return nil }
@@ -85,7 +91,7 @@ final class RecordingClock {
         for (s, e) in intervals where host > e {
             paused += (e - s)
         }
-        return max(0, host - startHost - paused)
+        return host - startHost - paused
     }
 
     /// 结束录制并冻结时长
@@ -118,6 +124,8 @@ final class ScreenStreamRecorder: NSObject {
         let pixelHeight: Int
         let fps: Int
         let audioSource: RecordingAudioSource
+        let microphoneGain: Double
+        let systemAudioGain: Double
         let outputURL: URL
     }
 
@@ -155,6 +163,7 @@ final class ScreenStreamRecorder: NSObject {
     private var audioInput: AVAssetWriterInput?
     private var captureSession: AVCaptureSession?
     private var micOutput: AVCaptureAudioDataOutput?
+    private var audioMixer: RecordingAudioMixer?
 
     private let videoQueue = DispatchQueue(label: "mShot.recording.video")
     private let audioQueue = DispatchQueue(label: "mShot.recording.audio")
@@ -186,7 +195,7 @@ final class ScreenStreamRecorder: NSObject {
         }
 
         // 麦克风权限在启动流之前处理，避免录到一半失败
-        if config.audioSource == .microphone {
+        if config.audioSource.usesMicrophone {
             try await requestMicrophoneAccess()
         }
 
@@ -210,6 +219,15 @@ final class ScreenStreamRecorder: NSObject {
                                height: config.regionCG.height)
 
         try setupWriter()
+        if config.audioSource != .none, let audioInput {
+            var sources: Set<RecordingAudioMixer.Source> = []
+            if config.audioSource.usesSystemAudio { sources.insert(.system) }
+            if config.audioSource.usesMicrophone { sources.insert(.microphone) }
+            audioMixer = RecordingAudioMixer(input: audioInput,
+                                             sources: sources,
+                                             microphoneGain: Float(config.microphoneGain),
+                                             systemGain: Float(config.systemAudioGain))
+        }
 
         let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
@@ -224,7 +242,7 @@ final class ScreenStreamRecorder: NSObject {
         streamConfig.showsCursor = true
         streamConfig.captureResolution = .best
         streamConfig.backgroundColor = .clear
-        if config.audioSource == .systemAudio {
+        if config.audioSource.usesSystemAudio {
             streamConfig.capturesAudio = true
             streamConfig.sampleRate = 48000
             streamConfig.channelCount = 2
@@ -234,7 +252,7 @@ final class ScreenStreamRecorder: NSObject {
         let stream = SCStream(filter: filter, configuration: streamConfig, delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: videoQueue)
-            if config.audioSource == .systemAudio {
+            if config.audioSource.usesSystemAudio {
                 try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: audioQueue)
             }
         } catch {
@@ -242,7 +260,7 @@ final class ScreenStreamRecorder: NSObject {
             throw RecorderError.startFailed(error.localizedDescription)
         }
 
-        if config.audioSource == .microphone {
+        if config.audioSource.usesMicrophone {
             try await startMicrophoneCapture()
         }
 
@@ -256,6 +274,8 @@ final class ScreenStreamRecorder: NSObject {
             try await stream.startCapture()
         } catch {
             stopMicrophoneCapture()
+            audioMixer?.cancel()
+            audioMixer = nil
             writer?.cancelWriting()
             throw RecorderError.startFailed(error.localizedDescription)
         }
@@ -317,7 +337,16 @@ final class ScreenStreamRecorder: NSObject {
                 ])
 
             if config.audioSource != .none {
-                let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: nil)
+                // 统一编码为 AAC：系统声音原始缓冲是 32-bit float PCM，直接 passthrough
+                // 会导致 AVAssetWriter 拒绝写入并让整个 writer 失败（视频帧也随之写不进去）。
+                // 所有音源都先经混音器统一输出 48k 立体声 PCM（单声道麦克风复制到左右声道）
+                let audioSettings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: 48000,
+                    AVNumberOfChannelsKey: 2,
+                    AVEncoderBitRateKey: 128000
+                ]
+                let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
                 audioInput.expectsMediaDataInRealTime = true
                 if writer.canAdd(audioInput) {
                     writer.add(audioInput)
@@ -370,6 +399,8 @@ final class ScreenStreamRecorder: NSObject {
         }
         self.stream = nil
         stopMicrophoneCapture()
+        audioMixer?.finish()
+        audioMixer = nil
 
         guard let writer else { return duration }
         if writer.status == .writing {
@@ -510,17 +541,33 @@ final class ScreenStreamRecorder: NSObject {
         }
     }
 
-    private func handleAudio(_ sampleBuffer: CMSampleBuffer) {
-        guard let audioInput else { return }
-        let now = CACurrentMediaTime()
-        guard let media = clock.currentMediaTime(at: now) else { return }
+    private func audioStartMediaTime(for sampleBuffer: CMSampleBuffer) -> Double? {
         let duration = CMTimeGetSeconds(CMSampleBufferGetDuration(sampleBuffer))
         let dur = (duration.isFinite && duration > 0) ? duration : (1.0 / 48000.0)
-        let ptsSec = max(0, media - dur)
-        guard let shifted = Self.retime(sampleBuffer, pts: CMTime(seconds: ptsSec, preferredTimescale: 48000)) else { return }
-        if audioInput.isReadyForMoreMediaData {
-            audioInput.append(shifted)
+        // 采集缓冲自带的 PTS 与 host clock（CACurrentMediaTime）同源且逐缓冲严格连续；
+        // 用它对齐可以避免回调线程调度抖动造成缓冲重叠/空隙（听感上就是杂音、爆音）。
+        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        if pts.isValid, pts.seconds > 0, abs(pts.seconds - CACurrentMediaTime()) < 30 {
+            if let media = clock.convertUnclamped(host: pts.seconds) {
+                return media
+            }
+            // PTS 落在暂停区间：丢弃该缓冲
+            return nil
         }
+        // 兜底：极少数没有 host PTS 的缓冲按回调时间倒推
+        let now = CACurrentMediaTime()
+        guard let media = clock.currentMediaTime(at: now) else { return nil }
+        return media - dur
+    }
+
+    /// 采集到的音频缓冲统一交给混音器按时间轴混合并写入 AAC 音轨
+    private func handleCapturedAudio(_ sampleBuffer: CMSampleBuffer, source: RecordingAudioMixer.Source) {
+        stateLock.lock()
+        let mixer = isStopping ? nil : audioMixer
+        stateLock.unlock()
+        guard let mixer else { return }
+        guard let start = audioStartMediaTime(for: sampleBuffer) else { return }
+        mixer.ingest(sampleBuffer, source: source, startMediaTime: start)
     }
 
     /// 抽样检测 BGRA 像素缓冲是否为全黑/空白帧（冷启动首帧常见）
@@ -554,21 +601,6 @@ final class ScreenStreamRecorder: NSObject {
         return true
     }
 
-    private static func retime(_ sampleBuffer: CMSampleBuffer, pts: CMTime) -> CMSampleBuffer? {
-        var timing = CMSampleTimingInfo(duration: CMSampleBufferGetDuration(sampleBuffer),
-                                        presentationTimeStamp: pts,
-                                        decodeTimeStamp: .invalid)
-        if !timing.duration.isValid || timing.duration.seconds <= 0 {
-            timing.duration = CMTime(value: 1, timescale: 48000)
-        }
-        var out: CMSampleBuffer?
-        let status = CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault,
-                                                           sampleBuffer: sampleBuffer,
-                                                           sampleTimingEntryCount: 1,
-                                                           sampleTimingArray: &timing,
-                                                           sampleBufferOut: &out)
-        return status == noErr ? out : nil
-    }
 }
 
 // MARK: - SCStreamOutput / SCStreamDelegate
@@ -585,7 +617,7 @@ extension ScreenStreamRecorder: SCStreamOutput, SCStreamDelegate {
                   status == .complete else { return }
             handleVideo(sampleBuffer)
         case .audio:
-            handleAudio(sampleBuffer)
+            handleCapturedAudio(sampleBuffer, source: .system)
         @unknown default:
             break
         }
@@ -600,6 +632,6 @@ extension ScreenStreamRecorder: SCStreamOutput, SCStreamDelegate {
 
 extension ScreenStreamRecorder: AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        handleAudio(sampleBuffer)
+        handleCapturedAudio(sampleBuffer, source: .microphone)
     }
 }

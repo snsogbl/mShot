@@ -65,6 +65,7 @@ final class AnnotationEditorWindowController {
         }
         window.delegate = holder
         holders.append(holder)
+        DockPresenceManager.shared.registerEditorWindow(window)
 
         window.deminiaturize(nil)
         AppActivation.bringToFront()

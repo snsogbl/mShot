@@ -145,6 +145,28 @@ final class AppSettings: ObservableObject {
     @Published var recordingAudioSource: RecordingAudioSource {
         didSet { defaults.set(recordingAudioSource.rawValue, forKey: Keys.recordingAudioSource) }
     }
+    /// 麦克风录制增益（1.0 = 100%，范围 0...4；系统声音通常远大于麦克风，可按需提高）
+    @Published var recordingMicrophoneVolume: Double {
+        didSet {
+            let clamped = min(max(recordingMicrophoneVolume, 0), 4)
+            if clamped != recordingMicrophoneVolume {
+                recordingMicrophoneVolume = clamped
+                return
+            }
+            defaults.set(recordingMicrophoneVolume, forKey: Keys.recordingMicrophoneVolume)
+        }
+    }
+    /// 系统声音录制增益（1.0 = 100%，范围 0...2）
+    @Published var recordingSystemAudioVolume: Double {
+        didSet {
+            let clamped = min(max(recordingSystemAudioVolume, 0), 2)
+            if clamped != recordingSystemAudioVolume {
+                recordingSystemAudioVolume = clamped
+                return
+            }
+            defaults.set(recordingSystemAudioVolume, forKey: Keys.recordingSystemAudioVolume)
+        }
+    }
     @Published var recordingOverlaySettings: RecordingOverlaySettings {
         didSet {
             if let data = try? JSONEncoder().encode(recordingOverlaySettings) {
@@ -197,6 +219,8 @@ final class AppSettings: ObservableObject {
         static let recordingCountdownSeconds = "settings.recordingCountdownSeconds"
         static let recordingMaxDurationSeconds = "settings.recordingMaxDurationSeconds"
         static let recordingAudioSource = "settings.recordingAudioSource"
+        static let recordingMicrophoneVolume = "settings.recordingMicrophoneVolume"
+        static let recordingSystemAudioVolume = "settings.recordingSystemAudioVolume"
         static let recordingOverlaySettings = "settings.recordingOverlaySettings"
     }
 
@@ -262,6 +286,10 @@ final class AppSettings: ObservableObject {
         let savedMaxDuration = defaults.object(forKey: Keys.recordingMaxDurationSeconds) as? Int ?? 300
         recordingMaxDurationSeconds = max(30, min(savedMaxDuration, 1800))
         recordingAudioSource = RecordingAudioSource(rawValue: defaults.string(forKey: Keys.recordingAudioSource) ?? "") ?? .none
+        let savedMicVolume = defaults.object(forKey: Keys.recordingMicrophoneVolume) as? Double ?? 1.0
+        recordingMicrophoneVolume = min(max(savedMicVolume, 0), 4)
+        let savedSysVolume = defaults.object(forKey: Keys.recordingSystemAudioVolume) as? Double ?? 1.0
+        recordingSystemAudioVolume = min(max(savedSysVolume, 0), 2)
         if let data = defaults.data(forKey: Keys.recordingOverlaySettings),
            let decoded = try? JSONDecoder().decode(RecordingOverlaySettings.self, from: data) {
             recordingOverlaySettings = decoded

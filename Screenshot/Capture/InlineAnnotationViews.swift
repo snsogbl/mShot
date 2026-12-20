@@ -313,6 +313,18 @@ struct InlineControlBarView: View {
 
                 styleControls(for: kind)
 
+                if let sel = selected, sel.kind == .number {
+                    InlineTextEditor(text: sel.numberNote ?? "",
+                                     placeholder: "编号图注…",
+                                     onTextSubmit: { newNote in
+                                         store.applyNumberNote(newNote)
+                                     },
+                                     autoFocus: store.numberNoteFocusID == sel.id)
+                    .id(sel.id)
+                    .frame(width: 156)
+                    .inlineHelp("编号图注：为这个序号填写说明，导出时按序号从小到大汇总到截图右下角（最多 120 字）")
+                }
+
                 if let sel = selected, sel.isTextEditable {
                     InlineTextEditor(text: sel.text, onTextSubmit: { newText in
                         store.applyText(newText)
@@ -467,6 +479,7 @@ struct InlineControlBarView: View {
 
 private struct InlineTextEditor: View {
     let text: String
+    var placeholder: String = "文字…"
     let onTextSubmit: (String) -> Void
     var autoFocus: Bool = false
 
@@ -474,7 +487,7 @@ private struct InlineTextEditor: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("文字…", text: $draft)
+        TextField(placeholder, text: $draft)
             .textFieldStyle(.roundedBorder)
             .font(.system(size: 12))
             .focused($focused)

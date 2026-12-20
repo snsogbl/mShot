@@ -135,11 +135,7 @@ struct RecordingSetupBarView: View {
     }
 
     private var audioSymbol: String {
-        switch controller.audioSource {
-        case .none: return "speaker.slash"
-        case .microphone: return "mic"
-        case .systemAudio: return "speaker.wave.2"
-        }
+        controller.audioSource.symbolName
     }
 
     private var countdownHint: String {
@@ -191,7 +187,7 @@ struct RecordingControlBarView: View {
 
             if controller.audioSource != .none {
                 Divider().frame(height: 18)
-                Image(systemName: controller.audioSource == .microphone ? "mic.fill" : "speaker.wave.2.fill")
+                Image(systemName: controller.audioSource.filledSymbolName)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .help(controller.audioSource.title)

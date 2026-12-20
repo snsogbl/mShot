@@ -293,6 +293,8 @@ final class RecordingController: ObservableObject {
         let pixelHeight = Int((regionCG.height * scale).rounded())
         let fps = 30
         let audio = audioSource
+        let micVolume = AppSettings.shared.recordingMicrophoneVolume
+        let sysVolume = AppSettings.shared.recordingSystemAudioVolume
         let config = ScreenStreamRecorder.Configuration(regionCG: regionCG,
                                                         displayID: displayID,
                                                         scale: scale,
@@ -300,6 +302,8 @@ final class RecordingController: ObservableObject {
                                                         pixelHeight: max(2, pixelHeight),
                                                         fps: fps,
                                                         audioSource: audio,
+                                                        microphoneGain: micVolume,
+                                                        systemAudioGain: sysVolume,
                                                         outputURL: videoURL)
         let clock = RecordingClock()
         let collector = EventCollector()

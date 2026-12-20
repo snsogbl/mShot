@@ -56,7 +56,7 @@ final class RecordingAnnotationSession: ObservableObject {
     }
 
     var styleContextKind: AnnotationKind? {
-        if !isPassThroughMode, activeTool == .pointer, let selected = selectedAnnotation {
+        if !isPassThroughMode, let selected = selectedAnnotation {
             return selected.kind
         }
         if case .annotation(let kind) = activeTool, Self.supportedKinds.contains(kind) {
@@ -215,6 +215,77 @@ final class RecordingAnnotationSession: ObservableObject {
             }
         }
         return nil
+    }
+
+    /// 工具激活时点击已有标注的命中测试：只认实际可见/可交互区域（空心形状只认描边）
+    func hitTestForToolSelection(at point: CGPoint, tolerance: CGFloat) -> UUID? {
+        let tol = max(1, tolerance)
+        let lwScale = max(1, pointScaleHint)
+        let skippingMosaic = activeTool == .annotation(.mosaic)
+        for event in activeEvents.reversed() {
+            let ann = event.annotation
+            if skippingMosaic, ann.kind == .mosaic { continue }
+            let lw = ann.lineWidth * lwScale
+            switch ann.kind {
+            case .arrow, .line:
+                let limit = max(lw / 2 + tol * 0.5, tol)
+                if distance(point, toSegment: ann.start, ann.end) <= limit { return ann.id }
+            case .pen:
+                let limit = max(lw / 2 + tol * 0.5, tol)
+                if ann.points.count == 1 {
+                    if hypot(point.x - ann.points[0].x, point.y - ann.points[0].y) <= limit { return ann.id }
+                } else if ann.points.count > 1 {
+                    for i in 1..<ann.points.count {
+                        if distance(point, toSegment: ann.points[i - 1], ann.points[i]) <= limit { return ann.id }
+                    }
+                }
+            case .rectangle:
+                if hitsRectBorder(point, rect: ann.rect, slack: tol + lw / 2) { return ann.id }
+            case .ellipse:
+                if hitsEllipseBorder(point, rect: ann.rect, slack: tol + lw / 2) { return ann.id }
+            case .spotlight:
+                if hitsRectBorder(point, rect: ann.rect, slack: tol + 1) { return ann.id }
+            case .magnifier:
+                if hitsEllipseBorder(point, rect: ann.rect, slack: tol + lw / 2) { return ann.id }
+            case .filledRectangle, .mosaic:
+                if ann.rect.insetBy(dx: -tol, dy: -tol).contains(point) { return ann.id }
+            case .textWatermark, .imageWatermark:
+                break
+            default:
+                let pad = max(tol, 2) + (ann.kind == .number ? 0 : 2)
+                if ann.rect.insetBy(dx: -pad, dy: -pad).contains(point) { return ann.id }
+            }
+        }
+        return nil
+    }
+
+    private func hitsRectBorder(_ point: CGPoint, rect: CGRect, slack: CGFloat) -> Bool {
+        guard rect.width > 0, rect.height > 0 else { return false }
+        let outer = rect.insetBy(dx: -slack, dy: -slack)
+        guard outer.contains(point) else { return false }
+        let inner = rect.insetBy(dx: slack, dy: slack)
+        if inner.width <= 0 || inner.height <= 0 { return true }
+        return !inner.contains(point)
+    }
+
+    private func hitsEllipseBorder(_ point: CGPoint, rect: CGRect, slack: CGFloat) -> Bool {
+        let rx = rect.width / 2, ry = rect.height / 2
+        guard rx > 0, ry > 0 else { return false }
+        let dx = point.x - rect.midX, dy = point.y - rect.midY
+        let outerRX = rx + slack, outerRY = ry + slack
+        let outer = (dx * dx) / (outerRX * outerRX) + (dy * dy) / (outerRY * outerRY) <= 1
+        guard outer else { return false }
+        let innerRX = rx - slack, innerRY = ry - slack
+        if innerRX <= 0 || innerRY <= 0 { return true }
+        let inner = (dx * dx) / (innerRX * innerRX) + (dy * dy) / (innerRY * innerRY) <= 1
+        return !inner
+    }
+
+    /// 绘制工具激活时点中已有标注：保持当前工具不变，仅选中该标注
+    func selectExistingKeepingTool(id: UUID) {
+        isPassThroughMode = false
+        draft = nil
+        selectAnnotation(id: id)
     }
 
     /// 命中测试所需的点→捕获像素换算（由画布在每次交互前设置）
@@ -562,7 +633,7 @@ final class RecordingAnnotationCanvasView: NSView, NSTextFieldDelegate {
                                     imageHeight: captureSize.height,
                                     imageScale: pointScale)
         }
-        if !session.isPassThroughMode, session.activeTool == .pointer, let selected = session.selectedAnnotation {
+        if !session.isPassThroughMode, let selected = session.selectedAnnotation {
             let pad = 4 * pointScale
             let b = selected.bounds.insetBy(dx: -pad, dy: -pad)
             ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.5).cgColor)
@@ -613,6 +684,20 @@ final class RecordingAnnotationCanvasView: NSView, NSTextFieldDelegate {
         }
 
         guard case .annotation(let kind) = session.activeTool, session.timeProvider?() != nil else { return }
+        let hitTolerance = 9 * pointScale
+
+        // 点中已有标注：保持当前标注工具不变，直接选中并可拖动、删除
+        if let hit = session.hitTestForToolSelection(at: capPoint, tolerance: hitTolerance) {
+            session.selectExistingKeepingTool(id: hit)
+            if let original = session.beginMovingSelectedAnnotation() {
+                movingAnnotationID = hit
+                movingStartCapture = capPoint
+                movingOriginalAnnotation = original
+            }
+            needsDisplay = true
+            return
+        }
+        session.selectAnnotation(id: nil)
 
         if kind == .text {
             beginTextEditing(atViewPoint: viewPoint, capturePoint: capPoint)
