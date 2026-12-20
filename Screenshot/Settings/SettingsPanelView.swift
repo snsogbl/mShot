@@ -512,7 +512,7 @@ struct SettingsPanelView: View {
                 Spacer()
             }
 
-            Text("点击右侧快捷键框后按下新组合（需包含 ⌘ / ⌥ / ⌃）；Esc 取消录入。若与其它应用或系统快捷键冲突，会弹窗提示并保留原设置。默认：区域截图 ⌃1，钉图 ⌃2，区域录制 ⌃3。")
+            Text("点击右侧快捷键框后按下新组合（需包含 ⌘ / ⌥ / ⌃）；Esc 取消录入。若与其它应用或系统快捷键冲突，会弹窗提示并保留原设置。默认：区域截图 ⌃1，钉图 ⌃2，区域录制 ⌃3，窗口小窗 ⌃4。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

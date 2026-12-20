@@ -81,6 +81,7 @@ struct InlineToolbarView: View {
     let onExtractText: () -> Void
     let onRecord: () -> Void
     let onPin: () -> Void
+    let onLiveWindow: () -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
     let onCancel: () -> Void
@@ -112,6 +113,7 @@ struct InlineToolbarView: View {
             iconButton("arrow.uturn.forward", help: "重做（⇧⌘Z）", disabled: !store.canRedo) { store.redo() }
             separator
             iconButton("pin.fill", help: "钉在屏幕上") { onPin() }
+            iconButton("pip", help: "盯窗口：把当前选区绑定到所在窗口，生成实时更新的悬浮小窗") { onLiveWindow() }
             copyButton
             iconButton("square.and.arrow.down", help: "按设置目录与格式保存带标注图片（⌘S）") { onSave() }
             iconButton("xmark", help: "放弃本次截图（Esc）", tint: Color.primary.opacity(0.65)) { onCancel() }

@@ -18,6 +18,7 @@ enum CaptureMode {
     case element
     case scroll
     case record
+    case liveWindow
 
     var hintText: String {
         switch self {
@@ -26,6 +27,7 @@ enum CaptureMode {
         case .window: return "移动鼠标高亮窗口，点击即截 · Esc 取消"
         case .element: return "移动鼠标高亮界面元素，点击即截 · Esc 取消"
         case .record: return "拖拽框选录制区域，松手开始配置 · 按 F 全屏录制当前显示器（含菜单栏与 Dock）· Esc 取消"
+        case .liveWindow: return "在目标窗口内拖拽框选要实时显示的区域 · 小窗将绑定该窗口 · Esc 取消"
         }
     }
 }
@@ -171,6 +173,7 @@ final class SelectionSession: ObservableObject {
     private var initialMouse: CGPoint = .zero
     private var lastHoverTime: CFTimeInterval = 0
     private var pickingColor = false
+    private var liveTargetWindow: HighlightCandidate?
 
     var pickingColorLocked: Bool { pickingColor }
 
@@ -360,6 +363,22 @@ final class SelectionSession: ObservableObject {
     func mouseDown(at p: CGPoint, clickCount: Int) {
         guard !pickingColor, phase == .selecting else { return }
 
+        if mode == .liveWindow {
+            guard let target = WindowDetector.shared.windowUnder(appKitPoint: p),
+                  target.rect.width >= 8, target.rect.height >= 8 else { return }
+            liveTargetWindow = target
+            hoverCandidate = target
+            isAdjusting = false
+            dragOperation = .create
+            let start = clampLivePoint(p, to: target.rect)
+            creationStart = start
+            initialMouse = p
+            isDragging = true
+            selectionRect = NSRect(origin: start, size: .zero)
+            notifyChange()
+            return
+        }
+
         if mode == .window || mode == .element {
             updateHover(at: p, force: true)
             if let cand = hoverCandidate, cand.rect.width >= 4, cand.rect.height >= 4 {
@@ -421,6 +440,13 @@ final class SelectionSession: ObservableObject {
 
     func mouseDragged(to p: CGPoint) {
         guard !pickingColor, phase == .selecting else { return }
+        if mode == .liveWindow {
+            guard case .create = dragOperation, let target = liveTargetWindow else { return }
+            let current = clampLivePoint(p, to: target.rect)
+            selectionRect = rectFromCreation(start: creationStart, current: current)
+            notifyChange()
+            return
+        }
         if mode == .window || mode == .element {
             updateHover(at: p, force: false)
             return
@@ -459,6 +485,36 @@ final class SelectionSession: ObservableObject {
 
     func mouseUp(at p: CGPoint) {
         guard !pickingColor, phase == .selecting else { return }
+        if mode == .liveWindow {
+            guard case .create = dragOperation, let target = liveTargetWindow, let rect = selectionRect,
+                  rect.width >= 4, rect.height >= 4,
+                  target.windowID != nil else {
+                dragOperation = .none
+                isDragging = false
+                selectionRect = nil
+                notifyChange()
+                return
+            }
+            dragOperation = .none
+            isDragging = false
+            alignToPixels()
+            var finalRect = selectionRect ?? rect
+            finalRect = finalRect.intersection(target.rect)
+            guard finalRect.width >= 4, finalRect.height >= 4 else {
+                selectionRect = nil
+                notifyChange()
+                return
+            }
+            selectionRect = finalRect
+            let screen = ScreenGeometry.dominantScreen(for: finalRect) ?? ScreenGeometry.primaryScreen
+            let result = SelectionResult(mode: .liveWindow,
+                                         rect: finalRect,
+                                         pixelScale: screen?.backingScaleFactor ?? pixelScale,
+                                         windowID: target.windowID,
+                                         frozenFrame: nil)
+            controller?.finish(result)
+            return
+        }
         if mode == .window || mode == .element { return }
 
         let wasAdjusting = isAdjusting
@@ -545,6 +601,11 @@ final class SelectionSession: ObservableObject {
                       y: min(start.y, current.y),
                       width: abs(current.x - start.x),
                       height: abs(current.y - start.y))
+    }
+
+    private func clampLivePoint(_ p: CGPoint, to rect: NSRect) -> CGPoint {
+        CGPoint(x: min(max(p.x, rect.minX), rect.maxX),
+                y: min(max(p.y, rect.minY), rect.maxY))
     }
 
     private func snappedPoint(_ p: CGPoint, to rect: NSRect) -> CGPoint {
@@ -699,7 +760,7 @@ final class SelectionSession: ObservableObject {
         var axUnavailable = false
 
         switch mode {
-        case .window:
+        case .window, .liveWindow:
             candidate = win
         case .element:
             if elementOn && axTrusted {

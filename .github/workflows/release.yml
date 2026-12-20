@@ -22,6 +22,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 需要完整历史和 tag，才能生成相对上一版本的更新内容
+          fetch-depth: 0
 
       - name: Determine version
         id: version
@@ -191,29 +194,56 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
+      - name: Generate release notes
+        if: github.ref_type == 'tag'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          NOTES="RELEASE_NOTES.md"
+          {
+            echo "## 更新内容"
+            echo
+            if [[ -n "${PREV_TAG}" ]]; then
+              CHANGES="$(git log --no-merges --pretty=format:"- %s ([%h](https://github.com/${REPO}/commit/%H))" "${PREV_TAG}..${TAG}")"
+              if [[ -n "${CHANGES}" ]]; then
+                echo "${CHANGES}"
+              else
+                echo "- 其他修复与优化"
+              fi
+              echo
+              echo "**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${TAG}"
+            else
+              echo "- 首次发布"
+            fi
+            echo
+            echo "## 下载"
+            echo
+            echo "**墨截（mShot）** —— 原生 macOS 截图工具"
+            echo
+            echo "- \`mShot-${VERSION}-universal.dmg\`（推荐，支持 Apple Silicon 与 Intel）"
+            echo "- \`mShot-${VERSION}-universal.zip\`"
+            echo "- \`SHA256SUMS.txt\`"
+            echo
+            echo "## 签名与安装"
+            echo
+            echo "该构建使用 Developer ID Application 签名、启用 Hardened Runtime，并已通过 Apple 公证（Notarization）且钉入公证票据，可直接下载打开，无需执行 \`xattr -cr\` 或绕过 Gatekeeper。"
+            echo
+            echo "- 若你之前安装的是旧版 ad-hoc 构建，首次升级到本版本时系统可能要求重新授权一次「屏幕录制」和「辅助功能」；"
+            echo "- 之后的版本只要继续覆盖安装到 \`/Applications/墨截.app\`，权限会保留，无需重复授权。"
+          } > "${NOTES}"
+          cat "${NOTES}" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Create GitHub Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: ${{ steps.version.outputs.tag }}
-          generate_release_notes: true
-          append_body: true
-          body: |
-            ## 下载
-
-            **墨截（mShot）** —— 原生 macOS 截图工具
-
-            - `mShot-${{ steps.version.outputs.version }}-universal.dmg`（推荐，支持 Apple Silicon 与 Intel）
-            - `mShot-${{ steps.version.outputs.version }}-universal.zip`
-            - `SHA256SUMS.txt`
-
-            ## 签名与安装
-
-            该构建使用 Developer ID Application 签名、启用 Hardened Runtime，并已通过 Apple 公证（Notarization）且钉入公证票据，可直接下载打开，无需执行 `xattr -cr` 或绕过 Gatekeeper。
-
-            - 若你之前安装的是旧版 ad-hoc 构建，首次升级到本版本时系统可能要求重新授权一次「屏幕录制」和「辅助功能」；
-            - 之后的版本只要继续覆盖安装到 `/Applications/墨截.app`，权限会保留，无需重复授权。
+          body_path: RELEASE_NOTES.md
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/*.zip

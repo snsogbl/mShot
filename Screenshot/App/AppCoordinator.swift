@@ -62,7 +62,32 @@ final class AppCoordinator {
         case .record:
             guard requireScreenRecording() else { return }
             RecordingController.shared.handleRecordHotkey()
+        case .liveWindow:
+            guard requireScreenRecording() else { return }
+            guard !RecordingController.shared.isRecording else { return }
+            if case .preparing = RecordingController.shared.state { return }
+            if case .countdown = RecordingController.shared.state { return }
+            startLiveWindowFlow()
         }
+    }
+
+    /// 状态栏面板 / 全局快捷键入口：选择窗口内区域并钉成实时悬浮小窗
+    func startLiveWindowFlow() {
+        guard !selectionController.isActive, !isCapturingSelection else { return }
+        guard !RecordingController.shared.isRecording else { return }
+        guard requireScreenRecording() else { return }
+        if let key = NSApp.keyWindow {
+            key.orderOut(nil)
+        }
+        selectionController.start(mode: .liveWindow,
+                                  inlineAnnotation: false,
+                                  onComplete: { [weak self] result in
+                                      self?.handleSelectionResult(result)
+                                  },
+                                  onCancel: {},
+                                  onError: { [weak self] error in
+                                      self?.presentError(title: "窗口小窗失败", error: error)
+                                  })
     }
 
     /// 状态栏面板「区域录制」按钮入口：仅在空闲时进入录制选区
@@ -185,6 +210,13 @@ final class AppCoordinator {
                     self?.presentError(title: "截图失败", error: error)
                 }
             }
+
+        case .liveWindow:
+            guard let windowID = result.windowID else { return }
+            let screen = ScreenGeometry.dominantScreen(for: result.rect) ?? NSScreen.main
+            LiveWindowPinManager.shared.pin(windowID: windowID,
+                                            selectedRect: result.rect,
+                                            screen: screen)
 
         case .window:
             if let frozen = result.frozenFrame {

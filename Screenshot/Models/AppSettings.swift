@@ -175,6 +175,14 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    // MARK: 盯图 / 实时窗口小窗布局
+    @Published var pinLayoutMode: PinLayoutMode {
+        didSet { defaults.set(pinLayoutMode.rawValue, forKey: Keys.pinLayoutMode) }
+    }
+    @Published var pinLayoutAnchor: PinCorner {
+        didSet { defaults.set(pinLayoutAnchor.rawValue, forKey: Keys.pinLayoutAnchor) }
+    }
+
     // MARK: 开机自启（真实状态由 SMAppService 维护）
     @Published var launchAtLogin: Bool = false
 
@@ -222,6 +230,8 @@ final class AppSettings: ObservableObject {
         static let recordingMicrophoneVolume = "settings.recordingMicrophoneVolume"
         static let recordingSystemAudioVolume = "settings.recordingSystemAudioVolume"
         static let recordingOverlaySettings = "settings.recordingOverlaySettings"
+        static let pinLayoutMode = "settings.pinLayoutMode"
+        static let pinLayoutAnchor = "settings.pinLayoutAnchor"
     }
 
     private init() {
@@ -296,6 +306,8 @@ final class AppSettings: ObservableObject {
         } else {
             recordingOverlaySettings = RecordingOverlaySettings()
         }
+        pinLayoutMode = PinLayoutMode(rawValue: defaults.string(forKey: Keys.pinLayoutMode) ?? "") ?? .vertical
+        pinLayoutAnchor = PinCorner(rawValue: defaults.string(forKey: Keys.pinLayoutAnchor) ?? "") ?? .topRight
         refreshLaunchAtLoginStatus()
     }
 

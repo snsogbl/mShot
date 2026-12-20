@@ -67,18 +67,20 @@ final class PinWindowController: NSObject {
     let imageScale: CGFloat
     let naturalSize: CGSize
     weak var manager: PinController?
+    var layoutEntry: PinLayoutEntry?
 
     let panel: PinPanel
     let canvasView: PinContentView
 
     private enum DragMode { case none, move, resize }
     private var dragMode: DragMode = .none
+    private var dragHandle: ResizeHandle = .bottomRight
     private var dragStartMouse: NSPoint = .zero
     private var dragStartFrame: NSRect = .zero
     private var fullSizeBeforeThumbnail: CGSize?
     var isThumbnailMode: Bool { fullSizeBeforeThumbnail != nil }
 
-    var layoutMode: PinLayoutMode { manager?.layoutMode ?? .free }
+    var layoutMode: PinLayoutMode { PinLayoutCoordinator.shared.layoutMode }
     var aspect: CGFloat {
         max(0.01, CGFloat(image.width) / CGFloat(max(image.height, 1)))
     }
@@ -158,9 +160,10 @@ final class PinWindowController: NSObject {
         canvasView.needsDisplay = true
     }
 
-    func beginDragResize() {
+    func beginDragResize(_ handle: ResizeHandle) {
         guard !isThumbnailMode else { return }
         dragMode = .resize
+        dragHandle = handle
         dragStartMouse = NSEvent.mouseLocation
         dragStartFrame = panel.frame
         canvasView.isDragging = true
@@ -177,27 +180,19 @@ final class PinWindowController: NSObject {
         case .move:
             var origin = NSPoint(x: dragStartFrame.origin.x + dx,
                                  y: dragStartFrame.origin.y + dy)
-            origin = manager?.snappedOrigin(proposed: origin,
-                                            size: dragStartFrame.size,
-                                            excluding: self) ?? origin
+            origin = PinLayoutCoordinator.shared.snappedOrigin(proposed: origin,
+                                                               size: dragStartFrame.size,
+                                                               excluding: panel)
             panel.setFrameOrigin(origin)
 
         case .resize:
-            let startW = max(dragStartFrame.width, 1)
-            let startH = max(dragStartFrame.height, 1)
-            let scaleX = (startW + dx) / startW
-            let scaleY = (startH - dy) / startH
-            let scale = abs(dx) >= abs(dy) ? scaleX : scaleY
-            var newW = max(60, startW * scale)
-            var newH = newW / aspect
-            if newH < 28 {
-                newH = 28
-                newW = newH * aspect
-            }
-            // 锚定左上角缩放
-            let topY = dragStartFrame.maxY
-            let leftX = dragStartFrame.minX
-            let newRect = NSRect(x: leftX, y: topY - newH, width: newW, height: newH)
+            let newRect = PinResizeMath.resizedFrame(startFrame: dragStartFrame,
+                                                     startMouse: dragStartMouse,
+                                                     currentMouse: mouse,
+                                                     handle: dragHandle,
+                                                     aspect: aspect,
+                                                     minWidth: 60,
+                                                     minHeight: 28)
             panel.setFrame(newRect, display: true)
             panel.invalidateShadow()
             canvasView.needsDisplay = true
@@ -213,7 +208,7 @@ final class PinWindowController: NSObject {
         canvasView.isDragging = false
         canvasView.needsDisplay = true
         if wasResize && layoutMode != .free {
-            manager?.applyLayout(animated: true)
+            PinLayoutCoordinator.shared.applyLayout(animated: true)
         }
     }
 
@@ -260,7 +255,7 @@ final class PinWindowController: NSObject {
     }
 
     func showAutoLayoutHint() {
-        ToastPresenter.shared.show("当前为自动整理模式：位置自动排列，可拖右下角调整大小")
+        ToastPresenter.shared.show("当前为自动整理模式：位置自动排列，可拖四周调整大小")
     }
 
     // MARK: - 右键菜单动作
@@ -323,7 +318,7 @@ final class PinWindowController: NSObject {
                 animateFrame(to: rect)
             } else {
                 panel.setFrame(rect, display: true)
-                manager?.applyLayout(animated: true)
+                PinLayoutCoordinator.shared.applyLayout(animated: true)
             }
             ToastPresenter.shared.show("已恢复完整显示", duration: 1.5)
         } else {
@@ -335,7 +330,7 @@ final class PinWindowController: NSObject {
                 animateFrame(to: rect)
             } else {
                 panel.setFrame(rect, display: true)
-                manager?.applyLayout(animated: true)
+                PinLayoutCoordinator.shared.applyLayout(animated: true)
             }
             ToastPresenter.shared.show("已切换缩略图模式 · 双击或右键可恢复", duration: 1.8)
         }
@@ -362,12 +357,12 @@ final class PinWindowController: NSObject {
 
     @objc func actionSetLayoutMode(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let mode = PinLayoutMode(rawValue: raw) else { return }
-        manager?.setLayoutMode(mode, referenceScreen: panel.screen)
+        PinLayoutCoordinator.shared.setLayoutMode(mode, referenceScreen: panel.screen)
     }
 
     @objc func actionSetLayoutAnchor(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let corner = PinCorner(rawValue: raw) else { return }
-        manager?.setLayoutAnchor(corner, referenceScreen: panel.screen)
+        PinLayoutCoordinator.shared.setLayoutAnchor(corner, referenceScreen: panel.screen)
     }
 
     func makeContextMenu() -> NSMenu {
@@ -396,7 +391,7 @@ final class PinWindowController: NSObject {
             let it = NSMenuItem(title: mode.title, action: #selector(actionSetLayoutMode(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = mode.rawValue
-            it.state = (manager?.layoutMode ?? .free) == mode ? .on : .off
+            it.state = PinLayoutCoordinator.shared.layoutMode == mode ? .on : .off
             submenu.addItem(it)
         }
         arrangeRoot.submenu = submenu
@@ -409,7 +404,7 @@ final class PinWindowController: NSObject {
             let it = NSMenuItem(title: corner.title, action: #selector(actionSetLayoutAnchor(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = corner.rawValue
-            it.state = (manager?.layoutAnchor ?? .topRight) == corner ? .on : .off
+            it.state = PinLayoutCoordinator.shared.layoutAnchor == corner ? .on : .off
             anchorMenu.addItem(it)
         }
         anchorRoot.submenu = anchorMenu
@@ -426,9 +421,12 @@ final class PinWindowController: NSObject {
 // MARK: - 贴图绘制与鼠标事件
 
 final class PinContentView: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     weak var owner: PinWindowController?
     var isDragging = false
     private var isHovering = false
+    private var hoverResizeHandle: ResizeHandle?
     private var trackingArea: NSTrackingArea?
 
     var closeButtonRect: NSRect {
@@ -457,6 +455,11 @@ final class PinContentView: NSView {
         super.resetCursorRects()
         addCursorRect(bounds, cursor: .openHand)
         if owner?.isThumbnailMode == false {
+            let edge: CGFloat = 8
+            addCursorRect(NSRect(x: bounds.minX, y: bounds.minY, width: edge, height: bounds.height), cursor: .resizeLeftRight)
+            addCursorRect(NSRect(x: bounds.maxX - edge, y: bounds.minY, width: edge, height: bounds.height), cursor: .resizeLeftRight)
+            addCursorRect(NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: edge), cursor: .resizeUpDown)
+            addCursorRect(NSRect(x: bounds.minX, y: bounds.maxY - edge, width: bounds.width, height: edge), cursor: .resizeUpDown)
             addCursorRect(resizeHandleRect, cursor: .crosshair)
         }
         addCursorRect(closeButtonRect, cursor: .pointingHand)
@@ -469,18 +472,24 @@ final class PinContentView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         isHovering = false
+        hoverResizeHandle = nil
         needsDisplay = true
     }
 
     override func mouseMoved(with event: NSEvent) {
         guard let owner else { return }
         let p = convert(event.locationInWindow, from: nil)
-        if !owner.isThumbnailMode, resizeHandleRect.contains(p) {
-            NSCursor.crosshair.set()
-        } else if closeButtonRect.contains(p) {
+        let handle: ResizeHandle? = owner.isThumbnailMode ? nil : PinResizeMath.handle(at: p, in: bounds)
+        if hoverResizeHandle != handle {
+            hoverResizeHandle = handle
+            needsDisplay = true
+        }
+        if closeButtonRect.contains(p) {
             NSCursor.pointingHand.set()
+        } else if let handle {
+            PinResizeMath.cursor(for: handle).set()
         } else {
-            NSCursor.arrow.set()
+            owner.isThumbnailMode ? NSCursor.arrow.set() : NSCursor.openHand.set()
         }
     }
 
@@ -508,6 +517,10 @@ final class PinContentView: NSView {
         NSColor.black.withAlphaComponent(0.22).setStroke()
         path.lineWidth = 1
         path.stroke()
+
+        if let hoverHandle = hoverResizeHandle, !isDragging {
+            PinResizeMath.drawHoverIndicator(handle: hoverHandle, in: rect)
+        }
 
         guard isHovering || isDragging, let owner else { return }
         // 关闭按钮
@@ -558,12 +571,10 @@ final class PinContentView: NSView {
             owner.toggleThumbnailMode()
             return
         }
-        if !owner.isThumbnailMode, resizeHandleRect.insetBy(dx: -2, dy: -2).contains(p) {
-            owner.beginDragResize()
-        } else if owner.layoutMode == .free {
-            owner.beginDragMove()
+        if !owner.isThumbnailMode, let handle = PinResizeMath.handle(at: p, in: bounds) {
+            owner.beginDragResize(handle)
         } else {
-            owner.beginDragMove() // 会弹出自动整理模式提示
+            owner.beginDragMove() // 自动整理模式下会弹出提示
         }
     }
 
@@ -595,24 +606,9 @@ final class PinController: NSObject {
     static let shared = PinController()
 
     private(set) var pins: [PinWindowController] = []
-    private(set) var layoutMode: PinLayoutMode = .free
-    private(set) var layoutAnchor: PinCorner = .topRight
-    private var layoutScreen: NSScreen?
-    private var screenObserver: NSObjectProtocol?
 
     private override init() {
         super.init()
-        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
-                                                               object: nil,
-                                                               queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.layoutMode != .free, !self.pins.isEmpty else { return }
-                if let screen = self.layoutScreen, !NSScreen.screens.contains(where: { $0 == screen }) {
-                    self.layoutScreen = NSScreen.main ?? NSScreen.screens.first
-                }
-                self.applyLayout(animated: true)
-            }
-        }
     }
 
     // MARK: 添加 / 关闭
@@ -622,17 +618,17 @@ final class PinController: NSObject {
         let pin = PinWindowController(image: image, imageScale: imageScale, manager: self)
         let initialSize = defaultPinSize(for: pin, on: targetScreen)
         pins.append(pin)
-
-        if layoutMode == .free {
-            placeInitialFree(pin, on: targetScreen, size: initialSize)
-            pin.show()
-        } else {
-            pin.applyLayoutFrame(NSRect(origin: .zero, size: initialSize))
-            if layoutScreen == nil { layoutScreen = targetScreen }
-            pin.show(orderFront: false)
-            applyLayout(animated: true, newlyAdded: pin)
-            pin.show()
-        }
+        let entry = PinLayoutEntry(panel: pin.panel,
+                                   aspect: pin.aspect,
+                                   applyFrame: { [weak pin] frame, animate in
+                                       pin?.applyLayoutFrame(frame, animate: animate)
+                                   },
+                                   refresh: { [weak pin] in
+                                       pin?.canvasView.needsDisplay = true
+                                   })
+        pin.layoutEntry = entry
+        PinLayoutCoordinator.shared.register(entry, initialSize: initialSize, on: targetScreen)
+        pin.show()
     }
 
     func remove(_ pin: PinWindowController) {
@@ -640,11 +636,8 @@ final class PinController: NSObject {
         pin.panel.orderOut(nil)
         pin.panel.contentView = nil
         pins.remove(at: idx)
-        if pins.isEmpty {
-            layoutScreen = nil
-        } else if layoutMode != .free {
-            applyLayout(animated: true)
-        }
+        PinLayoutCoordinator.shared.unregister(pin.layoutEntry)
+        pin.layoutEntry = nil
     }
 
     func closeOthers(keeping keep: PinWindowController) {
@@ -652,49 +645,26 @@ final class PinController: NSObject {
         for pin in toClose {
             pin.panel.orderOut(nil)
             pin.panel.contentView = nil
+            PinLayoutCoordinator.shared.unregister(pin.layoutEntry, reflow: false)
+            pin.layoutEntry = nil
         }
         pins.removeAll { $0 !== keep }
-        if layoutMode != .free { applyLayout(animated: true) }
+        if !pins.isEmpty, PinLayoutCoordinator.shared.layoutMode != .free {
+            PinLayoutCoordinator.shared.applyLayout(animated: true)
+        }
     }
 
     func closeAll() {
         for pin in pins {
             pin.panel.orderOut(nil)
             pin.panel.contentView = nil
+            PinLayoutCoordinator.shared.unregister(pin.layoutEntry, reflow: false)
+            pin.layoutEntry = nil
         }
         pins.removeAll()
-        layoutScreen = nil
-    }
-
-    func setLayoutMode(_ mode: PinLayoutMode, referenceScreen: NSScreen?) {
-        let changed = layoutMode != mode
-        layoutMode = mode
-        if mode != .free {
-            layoutScreen = referenceScreen ?? NSScreen.main ?? NSScreen.screens.first
-            applyLayout(animated: true)
-            if changed && !pins.isEmpty {
-                let dir = mode == .horizontal ? "横向" : "纵向"
-                ToastPresenter.shared.show("已按\(layoutAnchor.title)\(dir)整理 \(pins.count) 张贴图")
-            }
-        } else if changed && !pins.isEmpty {
-            ToastPresenter.shared.show("已切换为自由摆放，可拖动/缩放贴图")
+        if PinLayoutCoordinator.shared.layoutMode != .free {
+            PinLayoutCoordinator.shared.applyLayout(animated: true)
         }
-        for pin in pins { pin.canvasView.needsDisplay = true }
-    }
-
-    func setLayoutAnchor(_ corner: PinCorner, referenceScreen: NSScreen?) {
-        layoutAnchor = corner
-        if layoutMode != .free {
-            if let referenceScreen { layoutScreen = referenceScreen }
-            applyLayout(animated: true)
-            if !pins.isEmpty {
-                let dir = layoutMode == .horizontal ? "横向" : "纵向"
-                ToastPresenter.shared.show("已按\(corner.title)\(dir)整理 \(pins.count) 张贴图")
-            }
-        } else {
-            ToastPresenter.shared.show("整理锚点：\(corner.title)")
-        }
-        for pin in pins { pin.canvasView.needsDisplay = true }
     }
 
     // MARK: 初始自由摆放
@@ -708,195 +678,6 @@ final class PinController: NSObject {
                         (vis.height * 0.8) / max(pin.naturalSize.height, 1))
         return CGSize(width: max(60, pin.naturalSize.width * scale),
                       height: max(28, pin.naturalSize.height * scale))
-    }
-
-    private func placeInitialFree(_ pin: PinWindowController, on screen: NSScreen?, size: CGSize) {
-        guard let screen = screen ?? NSScreen.main ?? NSScreen.screens.first else {
-            pin.applyLayoutFrame(NSRect(origin: .zero, size: size))
-            return
-        }
-        let vis = screen.visibleFrame
-        let baseX = vis.midX - size.width / 2
-        let baseY = vis.midY - size.height / 2
-        let margin: CGFloat = 8
-        func clampOrigin(_ p: NSPoint) -> NSPoint {
-            NSPoint(x: min(max(p.x, vis.minX + margin), max(vis.minX + margin, vis.maxX - size.width - margin)),
-                    y: min(max(p.y, vis.minY + margin), max(vis.minY + margin, vis.maxY - size.height - margin)))
-        }
-        var chosen = clampOrigin(NSPoint(x: baseX, y: baseY))
-        for i in 0..<12 {
-            let offset = CGFloat(i) * 24
-            let p = clampOrigin(NSPoint(x: baseX + offset, y: baseY - offset))
-            let candidate = NSRect(origin: p, size: size)
-            let overlaps = pins.contains { other in
-                other !== pin && other.panel.frame.insetBy(dx: -6, dy: -6).intersects(candidate)
-            }
-            chosen = p
-            if !overlaps { break }
-        }
-        pin.applyLayoutFrame(NSRect(origin: chosen, size: size))
-    }
-
-    // MARK: 自动整理
-
-    private enum FlowDirection {
-        case horizontal
-        case vertical
-    }
-
-    func applyLayout(animated: Bool = true, newlyAdded: PinWindowController? = nil) {
-        guard layoutMode != .free, !pins.isEmpty else { return }
-        guard let screen = layoutScreen ?? NSScreen.main ?? NSScreen.screens.first else { return }
-        layoutScreen = screen
-
-        // 固定使用每张贴图当前大小，不缩放、不统一尺寸
-        let sizes = pins.map { pin -> CGSize in
-            let f = pin.panel.frame.size
-            return CGSize(width: max(1, f.width), height: max(1, f.height))
-        }
-
-        let usable = screen.visibleFrame.insetBy(dx: 16, dy: 16)
-        let gap: CGFloat = 12
-        let anchor = layoutAnchor
-        let frames: [NSRect]
-        switch layoutMode {
-        case .horizontal:
-            frames = flowHorizontal(sizes: sizes, usable: usable, gap: gap, anchor: anchor)
-        case .vertical:
-            frames = flowVertical(sizes: sizes, usable: usable, gap: gap, anchor: anchor)
-        case .free:
-            return
-        }
-
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.24
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                ctx.allowsImplicitAnimation = true
-                for (pin, frame) in zip(pins, frames) {
-                    pin.applyLayoutFrame(frame, animate: pin !== newlyAdded)
-                }
-            }
-        } else {
-            for (pin, frame) in zip(pins, frames) {
-                pin.applyLayoutFrame(frame, animate: false)
-            }
-        }
-    }
-
-    /// 横向：从锚点角落开始向屏幕内侧排；保持每张当前尺寸；放不下时自动换行
-    private func flowHorizontal(sizes: [CGSize], usable: NSRect, gap: CGFloat, anchor: PinCorner) -> [NSRect] {
-        guard !sizes.isEmpty else { return [] }
-        let maxWidth = max(1, usable.width)
-        let leftAnchored = anchor.isLeft
-        let topAnchored = anchor.isTop
-
-        var result: [NSRect] = []
-        result.reserveCapacity(sizes.count)
-
-        var rowEdgeY: CGFloat = topAnchored ? usable.maxY : usable.minY
-        var rowEdgeX: CGFloat = leftAnchored ? usable.minX : usable.maxX
-        var rowUsedWidth: CGFloat = 0
-        var rowMaxHeight: CGFloat = 0
-        var rowHasItems = false
-
-        func finishRow() {
-            if !rowHasItems { return }
-            if topAnchored {
-                rowEdgeY -= rowMaxHeight + gap
-            } else {
-                rowEdgeY += rowMaxHeight + gap
-            }
-            rowEdgeX = leftAnchored ? usable.minX : usable.maxX
-            rowUsedWidth = 0
-            rowMaxHeight = 0
-            rowHasItems = false
-        }
-
-        for size in sizes {
-            let w = size.width
-            let h = size.height
-            let needed = (rowHasItems ? gap : 0) + w
-            // 单个贴图比整行可用的宽度还大时也保持原尺寸，不缩放
-            if rowHasItems && rowUsedWidth + needed > maxWidth + 0.5 {
-                finishRow()
-            }
-            let x: CGFloat
-            if leftAnchored {
-                x = rowEdgeX + (rowHasItems ? gap : 0)
-            } else {
-                x = rowEdgeX - (rowHasItems ? gap : 0) - w
-            }
-            let y: CGFloat = topAnchored ? (rowEdgeY - h) : rowEdgeY
-            result.append(NSRect(x: x, y: y, width: w, height: h))
-
-            if leftAnchored {
-                rowEdgeX = x + w
-            } else {
-                rowEdgeX = x
-            }
-            rowUsedWidth += needed
-            rowMaxHeight = max(rowMaxHeight, h)
-            rowHasItems = true
-        }
-        return result
-    }
-
-    /// 纵向：从锚点角落开始向屏幕内侧排；保持每张当前尺寸；放不下时自动换列
-    private func flowVertical(sizes: [CGSize], usable: NSRect, gap: CGFloat, anchor: PinCorner) -> [NSRect] {
-        guard !sizes.isEmpty else { return [] }
-        let maxHeight = max(1, usable.height)
-        let leftAnchored = anchor.isLeft
-        let topAnchored = anchor.isTop
-
-        var result: [NSRect] = []
-        result.reserveCapacity(sizes.count)
-
-        var colEdgeX: CGFloat = leftAnchored ? usable.minX : usable.maxX
-        var colEdgeY: CGFloat = topAnchored ? usable.maxY : usable.minY
-        var colUsedHeight: CGFloat = 0
-        var colMaxWidth: CGFloat = 0
-        var colHasItems = false
-
-        func finishColumn() {
-            if !colHasItems { return }
-            if leftAnchored {
-                colEdgeX += colMaxWidth + gap
-            } else {
-                colEdgeX -= colMaxWidth + gap
-            }
-            colEdgeY = topAnchored ? usable.maxY : usable.minY
-            colUsedHeight = 0
-            colMaxWidth = 0
-            colHasItems = false
-        }
-
-        for size in sizes {
-            let w = size.width
-            let h = size.height
-            let needed = (colHasItems ? gap : 0) + h
-            if colHasItems && colUsedHeight + needed > maxHeight + 0.5 {
-                finishColumn()
-            }
-            let y: CGFloat
-            if topAnchored {
-                y = colEdgeY - (colHasItems ? gap : 0) - h
-            } else {
-                y = colEdgeY + (colHasItems ? gap : 0)
-            }
-            let x: CGFloat = leftAnchored ? colEdgeX : (colEdgeX - w)
-            result.append(NSRect(x: x, y: y, width: w, height: h))
-
-            if topAnchored {
-                colEdgeY = y
-            } else {
-                colEdgeY = y + h
-            }
-            colUsedHeight += needed
-            colMaxWidth = max(colMaxWidth, w)
-            colHasItems = true
-        }
-        return result
     }
 
     // MARK: 剪贴板 / 最近复制图片钉图
@@ -942,29 +723,5 @@ final class PinController: NSObject {
             return (cg, max(1, scale))
         }
         return nil
-    }
-
-    // MARK: 拖动吸附
-
-    func snappedOrigin(proposed: NSPoint, size: CGSize, excluding pin: PinWindowController) -> NSPoint {
-        let threshold: CGFloat = 6
-        var origin = proposed
-        let frame = NSRect(origin: origin, size: size)
-        let center = NSPoint(x: frame.midX, y: frame.midY)
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main {
-            let vis = screen.visibleFrame
-            if abs(origin.x - vis.minX) < threshold { origin.x = vis.minX }
-            if abs(origin.x + size.width - vis.maxX) < threshold { origin.x = vis.maxX - size.width }
-            if abs(origin.y - vis.minY) < threshold { origin.y = vis.minY }
-            if abs(origin.y + size.height - vis.maxY) < threshold { origin.y = vis.maxY - size.height }
-        }
-        for other in pins where other !== pin {
-            let f = other.panel.frame
-            if abs(origin.x - f.minX) < threshold { origin.x = f.minX }
-            if abs(origin.x + size.width - f.maxX) < threshold { origin.x = f.maxX - size.width }
-            if abs(origin.y - f.minY) < threshold { origin.y = f.minY }
-            if abs(origin.y + size.height - f.maxY) < threshold { origin.y = f.maxY - size.height }
-        }
-        return origin
     }
 }

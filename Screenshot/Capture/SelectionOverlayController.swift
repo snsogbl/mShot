@@ -562,6 +562,22 @@ final class SelectionOverlayController {
         ToastPresenter.shared.show("已钉在屏幕上")
     }
 
+    /// 内联标注工具栏「盯窗口」：把当前选区绑定到其所在的应用窗口，生成实时更新的悬浮小窗
+    private func inlineLiveWindow() {
+        InlineTooltipPresenter.shared.hide()
+        guard let session, let rect = session.selectionRect else { return }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        guard let target = WindowDetector.shared.windowUnder(appKitPoint: center),
+              let windowID = target.windowID, windowID != 0 else {
+            ToastPresenter.shared.show("当前选区不在可绑定的应用窗口内，请框选在目标窗口上", duration: 2.6)
+            return
+        }
+        let screen = ScreenGeometry.dominantScreen(for: rect) ?? NSScreen.main
+        LiveWindowPinManager.shared.pin(windowID: windowID, selectedRect: rect, screen: screen)
+        cleanup()
+        ToastPresenter.shared.show("已开始盯住窗口区域", duration: 1.8)
+    }
+
     private func configureInlinePanel(_ panel: SelectionHUDPanel) {
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -721,6 +737,7 @@ final class SelectionOverlayController {
             onExtractText: { [weak self] in self?.inlineExtractText() },
             onRecord: { [weak self] in self?.inlineStartRecording() },
             onPin: { [weak self] in self?.inlinePin() },
+            onLiveWindow: { [weak self] in self?.inlineLiveWindow() },
             onCopy: { [weak self] in self?.inlineCopy() },
             onSave: { [weak self] in self?.inlineSave() },
             onCancel: { [weak self] in self?.cancel() }

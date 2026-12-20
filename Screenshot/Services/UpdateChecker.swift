@@ -489,8 +489,34 @@ final class UpdateChecker: ObservableObject {
     // MARK: - 网络请求与解析
 
     private func fetchLatestRelease() async -> CheckResult {
-        var request = URLRequest(url: releasesAPI)
-        request.timeoutInterval = 12
+        // 检测与下载保持一致：优先 gh-proxy 加速，失败后回退 GitHub API 直连
+        let sources = Self.requestSources(for: releasesAPI)
+        var lastFailure: CheckResult?
+        for (index, url) in sources.enumerated() {
+            let result = await fetchLatestRelease(from: url, timeout: index == 0 ? 10 : 12)
+            if case .failed(let message) = result {
+                lastFailure = result
+                log("version check source failed (\(url.absoluteString)): \(message)")
+                continue
+            }
+            return result
+        }
+        return lastFailure ?? .failed("无法连接更新服务器。")
+    }
+
+    /// 更新检测请求源：优先 gh-proxy 加速，再回退 GitHub 原始地址
+    nonisolated static func requestSources(for originalURL: URL) -> [URL] {
+        var result: [URL] = []
+        if let proxied = URL(string: "https://gh-proxy.com/" + originalURL.absoluteString) {
+            result.append(proxied)
+        }
+        result.append(originalURL)
+        return result
+    }
+
+    private func fetchLatestRelease(from url: URL, timeout: TimeInterval) async -> CheckResult {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")

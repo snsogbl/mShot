@@ -12,6 +12,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
     case region
     case pin
     case record
+    case liveWindow
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         case .region: return 1
         case .pin: return 2
         case .record: return 3
+        case .liveWindow: return 4
         }
     }
 
@@ -29,6 +31,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         case .region: return "区域截图"
         case .pin: return "钉图"
         case .record: return "区域录制"
+        case .liveWindow: return "窗口小窗"
         }
     }
 
@@ -40,6 +43,8 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
             return "把最近复制的截图或剪贴板图片钉在屏幕上；在标注/编辑/长截图中按下则钉住当前画面"
         case .record:
             return "框选区域开始录屏，支持 GIF / MP4 导出与键盘鼠标操作可视化；录制中再次按下停止录制"
+        case .liveWindow:
+            return "在目标窗口内框选一块区域，钉成实时更新的悬浮小窗；窗口移动或被遮挡时仍持续显示该区域"
         }
     }
 
@@ -48,10 +53,11 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         case .region: return "viewfinder"
         case .pin: return "pin"
         case .record: return "record.circle"
+        case .liveWindow: return "pip"
         }
     }
 
-    /// 默认快捷键：区域截图 ⌃1，钉图 ⌃2，区域录制 ⌃3
+    /// 默认快捷键：区域截图 ⌃1，钉图 ⌃2，区域录制 ⌃3，窗口小窗 ⌃4
     var defaultHotkey: Hotkey {
         let mods = UInt32(controlKey)
         let key: UInt32
@@ -59,6 +65,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         case .region: key = UInt32(kVK_ANSI_1)
         case .pin: key = UInt32(kVK_ANSI_2)
         case .record: key = UInt32(kVK_ANSI_3)
+        case .liveWindow: key = UInt32(kVK_ANSI_4)
         }
         return Hotkey(keyCode: key, modifiers: mods,
                       display: Hotkey.displayString(keyCode: key, modifiers: mods))

@@ -491,8 +491,9 @@ final class SelectionOverlayView: NSView, NSTextFieldDelegate {
         }
 
         // 5) 取色放大镜（区域截图时跟随鼠标显示，按 C 复制颜色、↑ 切格式、P 切坐标）
-        // 选区调整阶段隐藏，避免挡住选区边缘手柄（截图与录制选区通用）
-        if session.phase == .selecting, !session.isAdjusting, screen.frame.contains(mouse) {
+        // 选区调整阶段隐藏，避免挡住选区边缘手柄（截图与录制选区通用；窗口实时小窗选区不显示）
+        if session.phase == .selecting, !session.isAdjusting, session.mode != .liveWindow,
+           screen.frame.contains(mouse) {
             drawColorLoupe(ctx: ctx, within: boundsRect, mouse: mouse)
         }
     }
