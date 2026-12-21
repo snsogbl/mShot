@@ -308,6 +308,7 @@ final class LiveWindowPinWindowController: NSObject, SCStreamOutput, SCStreamDel
     private var sourcePID: pid_t?
     private var sourceTitle: String = ""
     private var sourceWindowTitle: String = ""
+    private var sourceWindowFrame: CGRect?
     private var sourceBundleID: String?
     private var sourceBundleURL: URL?
     private var retryTask: Task<Void, Never>?
@@ -456,6 +457,7 @@ final class LiveWindowPinWindowController: NSObject, SCStreamOutput, SCStreamDel
             if sourceBundleID == nil { sourceBundleID = scWindow.owningApplication?.bundleIdentifier }
 
             let frame = scWindow.frame
+            sourceWindowFrame = frame
             let selCG = ScreenGeometry.cgRect(fromAppKit: selectedRect)
             let rawLocal = CGRect(x: selCG.minX - frame.minX,
                                   y: selCG.minY - frame.minY,
@@ -852,6 +854,7 @@ final class LiveWindowPinWindowController: NSObject, SCStreamOutput, SCStreamDel
         }
 
         var needReopen = false
+        var axTargetWindow: AXUIElement?
 
         if AXIsProcessTrusted(), let pid = app.processIdentifier as pid_t? {
             let axApp = AXUIElementCreateApplication(pid)
@@ -863,25 +866,41 @@ final class LiveWindowPinWindowController: NSObject, SCStreamOutput, SCStreamDel
                     needReopen = true
                 } else {
                     var target: AXUIElement?
-                    for win in axWindows {
-                        var titleRef: CFTypeRef?
-                        AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRef)
-                        let title = titleRef as? String ?? ""
-                        if !sourceWindowTitle.isEmpty, title == sourceWindowTitle {
-                            target = win
-                            break
+                    // 1) 优先按窗口当前屏幕坐标/尺寸精确匹配：多个窗口标题相同（如 iTerm2）时避免切错
+                    let currentFrame = currentCGWindowFrame(for: windowID) ?? sourceWindowFrame
+                    if let expected = currentFrame {
+                        var best: (AXUIElement, CGFloat)?
+                        for win in axWindows {
+                            guard let f = axFrame(of: win) else { continue }
+                            let distance = abs(f.minX - expected.minX) + abs(f.minY - expected.minY)
+                                + abs(f.width - expected.width) + abs(f.height - expected.height)
+                            if best == nil || distance < best!.1 {
+                                best = (win, distance)
+                            }
+                        }
+                        if let match = best, match.1 <= 28 {
+                            target = match.0
+                        }
+                    }
+                    // 2) 兜底：按标题匹配
+                    if target == nil, !sourceWindowTitle.isEmpty {
+                        for win in axWindows {
+                            var titleRef: CFTypeRef?
+                            AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRef)
+                            let title = titleRef as? String ?? ""
+                            if title == sourceWindowTitle {
+                                target = win
+                                break
+                            }
                         }
                     }
                     if target == nil, sourceWindowTitle.isEmpty {
                         target = axWindows.first
                     }
-                    if let target {
-                        unminimizeAndRaiseAXWindow(target)
-                    } else if let visible = axWindows.first(where: { !isAXWindowMinimized($0) }) {
-                        unminimizeAndRaiseAXWindow(visible)
-                    } else if let first = axWindows.first {
-                        unminimizeAndRaiseAXWindow(first)
+                    if target == nil {
+                        target = axWindows.first(where: { !isAXWindowMinimized($0) }) ?? axWindows.first
                     }
+                    axTargetWindow = target
                 }
             } else {
                 needReopen = sourceClosed || stream == nil
@@ -893,10 +912,45 @@ final class LiveWindowPinWindowController: NSObject, SCStreamOutput, SCStreamDel
         app.unhide()
         app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
 
+        if let target = axTargetWindow {
+            // 激活应用后再抬升目标窗口，避免多窗口应用（如 iTerm2）激活时把第一个窗口顶到前面
+            unminimizeAndRaiseAXWindow(target)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                guard let self, !self.isClosed else { return }
+                self.unminimizeAndRaiseAXWindow(target)
+            }
+        }
+
         if needReopen {
             // 窗口已关闭、全部最小化或无窗口：通过 LaunchServices reopen 让应用重新打开/恢复窗口
             openSourceApplication(bundleURL: bundleURL)
         }
+    }
+
+    private func currentCGWindowFrame(for id: CGWindowID) -> CGRect? {
+        let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+        for item in list {
+            guard let num = (item[kCGWindowNumber as String] as? NSNumber)?.uint32Value, num == id,
+                  let d = item[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: d as CFDictionary) else { continue }
+            return rect
+        }
+        return nil
+    }
+
+    private func axFrame(of window: AXUIElement) -> CGRect? {
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posRef, let sizeRef,
+              CFGetTypeID(posRef) == AXValueGetTypeID(),
+              CFGetTypeID(sizeRef) == AXValueGetTypeID() else { return nil }
+        var pos = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(posRef as! AXValue, .cgPoint, &pos),
+              AXValueGetValue(sizeRef as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: pos, size: size)
     }
 
     @MainActor
@@ -929,6 +983,7 @@ final class LiveWindowPinWindowController: NSObject, SCStreamOutput, SCStreamDel
         if isAXWindowMinimized(window) {
             AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         }
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     }
 
