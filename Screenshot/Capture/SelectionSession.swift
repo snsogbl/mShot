@@ -127,6 +127,8 @@ final class SelectionSession: ObservableObject {
         case resizing(id: UUID, initial: Annotation, handle: EditHandle, startPoint: CGPoint)
     }
     private var inlineDragState: InlineDragState = .none
+    /// 记录序号工具刚通过单击创建的标记，用于双击确认截图时撤销这次临时创建
+    private var lastInlineNumberCreation: (id: UUID, time: CFTimeInterval, point: CGPoint)?
     private enum InlineSelectionDrag {
         case none
         case moving(initialRect: NSRect, startMouse: CGPoint)
@@ -1113,19 +1115,26 @@ final class SelectionSession: ObservableObject {
         }
         imagePoint = inlineClampToImage(imagePoint)
 
-        // 双击文字进入文字编辑；空白处双击复制并完成（绘制工具激活时继续按当前工具处理）
+        // 双击文字进入文字编辑；其余情况（包括当前仍激活标注工具、已有标注被选中）双击均确认并复制截图
         if clickCount >= 2 {
-            if let hit = store.hitTestForToolSelection(at: imagePoint, tolerance: inlineTolerance(viewPoints: 9)),
-               let ann = store.annotation(with: hit), ann.kind == .text {
+            // 序号工具下双击确认截图：第一下单击会先创建一个序号，这里把它撤销掉，避免截图里多出一个序号
+            if let creation = lastInlineNumberCreation,
+               CACurrentMediaTime() - creation.time < 0.5,
+               hypot(globalPoint.x - creation.point.x, globalPoint.y - creation.point.y) <= 10,
+               store.discardLastCreatedAnnotation(id: creation.id) {
+                lastInlineNumberCreation = nil
+                notifyChange()
+            }
+            let textHit = store.hitTestForToolSelection(at: imagePoint, tolerance: inlineTolerance(viewPoints: 9))
+                ?? store.hitTest(at: imagePoint, tolerance: inlineTolerance(viewPoints: 6))
+            if let hit = textHit, let ann = store.annotation(with: hit), ann.kind == .text {
                 store.select(hit)
                 store.beginTextEditing(hit)
                 notifyChange()
                 return
             }
-            if store.activeTool == .pointer {
-                inlineOnCopy?()
-                return
-            }
+            inlineOnCopy?()
+            return
         }
 
         switch store.activeTool {
@@ -1190,7 +1199,10 @@ final class SelectionSession: ObservableObject {
             // 3) 空白处：按当前激活工具创建新标注
             switch kind {
             case .text, .number, .textWatermark:
-                store.createClickAnnotation(kind: kind, at: imagePoint)
+                let createdID = store.createClickAnnotation(kind: kind, at: imagePoint)
+                if kind == .number, let createdID {
+                    lastInlineNumberCreation = (createdID, CACurrentMediaTime(), globalPoint)
+                }
                 notifyChange()
             case .imageWatermark:
                 break

@@ -577,6 +577,23 @@ final class AnnotationStore: ObservableObject {
         selectedID = nil
     }
 
+    /// 取消刚由单击创建的标注（例如序号工具下双击确认截图时，第一下单击产生的临时序号）。
+    /// 只有在它确实是最近一次且唯一新增的标注时才移除，不污染撤销栈。
+    @discardableResult
+    func discardLastCreatedAnnotation(id: UUID) -> Bool {
+        guard pendingUndo == nil,
+              annotations.last?.id == id,
+              let previous = undoStack.last,
+              previous.count == annotations.count - 1,
+              !previous.contains(where: { $0.id == id }) else { return false }
+        undoStack.removeLast()
+        redoStack.removeAll()
+        replaceAnnotations(previous)
+        if numberNoteFocusID == id { numberNoteFocusID = nil }
+        updateUndoFlags()
+        return true
+    }
+
     func moveLayer(_ direction: LayerDirection) {
         guard let id = selectedID, let idx = index(of: id) else { return }
         let count = annotations.count
